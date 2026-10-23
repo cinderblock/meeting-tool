@@ -15,17 +15,17 @@ requested through the DSA Discussion Board.
 [report-back](https://tech.dsausa.org/two-months-of-openslides-an-ntc-report-back/). Staff
 shortlisted about 60 chapters; these took part:
 
-| Body | Meeting | Outcome |
-| --- | --- | --- |
-| DSA North Texas | April general meeting | First chapter to conduct business with it |
-| Atlanta DSA | April general meeting | Used |
-| Metro Cincinnati & N. Kentucky | April general meeting | **Tabled.** Zoom dial-in delays pushed the training to just before the votes |
-| Seattle DSA | April and May general meetings | Largest: 246 accounts, 115+ at once |
-| Boston DSA | April general meeting | Used |
-| California DSA | May delegates meeting | Used, and **still uses it** ([CA DSA, SV delegate's write-up](https://www.californiadsa.org/news/a-tale-of-two-dsas-conversations-between-chapter-and-statewide-organizing-from-the-perspective-of-a-silicon-valley-delegate-to-california-dsa-25-26)) |
-| Providence DSA | Chapter convention | **Shelved.** Venue Wi-Fi was down, so the training couldn't happen |
-| East Bay DSA | Pre-convention meeting and convention | Used. An import typo locked users out for about 10 minutes |
-| NTC Steering | Committee meeting | Used |
+| Body                           | Meeting                               | Outcome                                                                                                                                                                                                                                                |
+| ------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| DSA North Texas                | April general meeting                 | First chapter to conduct business with it                                                                                                                                                                                                              |
+| Atlanta DSA                    | April general meeting                 | Used                                                                                                                                                                                                                                                   |
+| Metro Cincinnati & N. Kentucky | April general meeting                 | **Tabled.** Zoom dial-in delays pushed the training to just before the votes                                                                                                                                                                           |
+| Seattle DSA                    | April and May general meetings        | Largest: 246 accounts, 115+ at once                                                                                                                                                                                                                    |
+| Boston DSA                     | April general meeting                 | Used                                                                                                                                                                                                                                                   |
+| California DSA                 | May delegates meeting                 | Used, and **still uses it** ([CA DSA, SV delegate's write-up](https://www.californiadsa.org/news/a-tale-of-two-dsas-conversations-between-chapter-and-statewide-organizing-from-the-perspective-of-a-silicon-valley-delegate-to-california-dsa-25-26)) |
+| Providence DSA                 | Chapter convention                    | **Shelved.** Venue Wi-Fi was down, so the training couldn't happen                                                                                                                                                                                     |
+| East Bay DSA                   | Pre-convention meeting and convention | Used. An import typo locked users out for about 10 minutes                                                                                                                                                                                             |
+| NTC Steering                   | Committee meeting                     | Used                                                                                                                                                                                                                                                   |
 
 **Later adopters seen publicly:** Twin Cities DSA (general meeting, 2024:
 [post](https://twincitiesdsa.org/2024/06/opensliding-into-democracy)) and New Orleans DSA
@@ -54,17 +54,17 @@ had pushes on 2026-10-20 to 10-23), and a major release roughly every December (
 
 OpenSlides 4 is a set of microservices, deployed with Docker Compose or Kubernetes:
 
-| Service | Language | Size (read in source) | Role |
-| --- | --- | --- | --- |
-| `openslides-client` | TypeScript / **Angular 22**, RxJS | ~2,100 TS files, ~179k lines | The whole UI, projector included |
-| `openslides-backend` | **Python** | ~830 files, ~150k lines | All write "actions" (`speaker.create`, `poll.vote`, …) |
-| `openslides-meta` | YAML | `collections/*.yml` | The data model shared by every service |
-| `openslides-autoupdate-service` | **Go** | ~19k lines | Pushes live data to clients |
-| `openslides-vote-service` | Go | ~6.5k lines | Vote casting and counting |
-| `openslides-projector-service` | Go | ~6k lines | Server-rendered projector (newer) |
-| `openslides-auth-service` | TypeScript (Node) | small | Login, sessions, SAML SSO |
-| plus | Go/Python/shell | — | proxy, ICC, media, search, manage, CLI |
-| infrastructure | — | — | PostgreSQL 17, Redis |
+| Service                         | Language                          | Size (read in source)        | Role                                                   |
+| ------------------------------- | --------------------------------- | ---------------------------- | ------------------------------------------------------ |
+| `openslides-client`             | TypeScript / **Angular 22**, RxJS | ~2,100 TS files, ~179k lines | The whole UI, projector included                       |
+| `openslides-backend`            | **Python**                        | ~830 files, ~150k lines      | All write "actions" (`speaker.create`, `poll.vote`, …) |
+| `openslides-meta`               | YAML                              | `collections/*.yml`          | The data model shared by every service                 |
+| `openslides-autoupdate-service` | **Go**                            | ~19k lines                   | Pushes live data to clients                            |
+| `openslides-vote-service`       | Go                                | ~6.5k lines                  | Vote casting and counting                              |
+| `openslides-projector-service`  | Go                                | ~6k lines                    | Server-rendered projector (newer)                      |
+| `openslides-auth-service`       | TypeScript (Node)                 | small                        | Login, sessions, SAML SSO                              |
+| plus                            | Go/Python/shell                   | —                            | proxy, ICC, media, search, manage, CLI                 |
+| infrastructure                  | —                                 | —                            | PostgreSQL 17, Redis                                   |
 
 So a single feature such as ELMO would touch the YAML model, a Python action, the Go
 autoupdate permissions, the Angular UI and the projector: three languages and four or
@@ -95,7 +95,7 @@ more repos.
 
 - Automatic progressive ordering (only a badge and manual sorting).
 - ELMO.
-- A *lightweight* carry-in appliance. It **can** be self-hosted: it's MIT, and Docker
+- A _lightweight_ carry-in appliance. It **can** be self-hosted: it's MIT, and Docker
   Compose runs it on a Linux box. But that's about 12 containers plus PostgreSQL and
   Redis, which is not something you start from a Windows laptop or a Tauri app. As offered
   to DSA it's NTC-hosted, in the cloud, so Providence's dead Wi-Fi sank it.
@@ -178,12 +178,12 @@ Read in source (`openslides-projector-service/pkg/projector/slide/meeting_mediaf
 
 What a compatibility or translation layer could target, from most stable to least:
 
-| Surface | What it is | Stability | Usefulness |
-| --- | --- | --- | --- |
-| **CSV/JSON uploads** | `participant_import` / `account_import` / `motion` / `topic` (agenda) `json_upload` plus `import` actions, all from CSV in the client | Column formats change rarely | Agenda, motions and member lists in both directions. **Cheap, do first.** |
-| **Whole-meeting JSON** | `export_meeting` presenter (superadmin only) and the `meeting.import` action, which requires a `_migration_index` | Changes with every schema migration. 4.3 reset the migrations to a new relational database (`0100_init_reldb`) | Full-fidelity meeting snapshots, both ways, pinned to one migration index. Moderate upkeep |
-| **The live API** | Backend actions over HTTP plus the autoupdate subscription service | Internal; moves with their Angular client | Live interoperation. Expensive, and the reason we'd be rolling our own disappears |
-| **Being an OpenSlides server** | Emulating their API so their client works against us | — | Don't |
+| Surface                        | What it is                                                                                                                            | Stability                                                                                                      | Usefulness                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| **CSV/JSON uploads**           | `participant_import` / `account_import` / `motion` / `topic` (agenda) `json_upload` plus `import` actions, all from CSV in the client | Column formats change rarely                                                                                   | Agenda, motions and member lists in both directions. **Cheap, do first.**                  |
+| **Whole-meeting JSON**         | `export_meeting` presenter (superadmin only) and the `meeting.import` action, which requires a `_migration_index`                     | Changes with every schema migration. 4.3 reset the migrations to a new relational database (`0100_init_reldb`) | Full-fidelity meeting snapshots, both ways, pinned to one migration index. Moderate upkeep |
+| **The live API**               | Backend actions over HTTP plus the autoupdate subscription service                                                                    | Internal; moves with their Angular client                                                                      | Live interoperation. Expensive, and the reason we'd be rolling our own disappears          |
+| **Being an OpenSlides server** | Emulating their API so their client works against us                                                                                  | —                                                                                                              | Don't                                                                                      |
 
 The CSV formats plus a whole-meeting JSON translator pinned to one migration index give a
 real **"migrate to or from OpenSlides"** path. A chapter, or National, can then move a

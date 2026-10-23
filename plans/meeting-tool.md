@@ -1,17 +1,17 @@
 # Meeting tool — plan
 
-Started 2026-10-23 3:00 AM PDT (10:00Z). Status: **design, awaiting answers to the open
-questions below before any code is written.**
+Started 2026-10-23 3:00 AM PDT (10:00Z). Status: **building phases 1–2** (foundations;
+stack, agenda, timers, ELMO, display).
 
 ## Goal
 
-A tool that helps the chair and officers *run* a deliberative meeting (Robert's Rules or
+A tool that helps the chair and officers _run_ a deliberative meeting (Robert's Rules or
 something close), in a room and online at the same time:
 
 - A **display** — the dashboard everyone in the room and on Zoom watches: agenda, current
   item, what exactly is being voted on, speaking queue, timers, live and final tallies.
   Several layouts.
-- **Motions and votes** — what's on the floor *right now*, verbatim; collecting votes
+- **Motions and votes** — what's on the floor _right now_, verbatim; collecting votes
   from in-room and online members; tallying against the right threshold; posting
   results to Slack (or elsewhere).
 - **Authentication and authorization** of voters, especially online ones.
@@ -74,26 +74,27 @@ research note). The real options, and choosing between them is open question 1:
    chapter's NTC-hosted OpenSlides as a client. It reads the agenda, speaker list and
    polls, writes progressive ordering back through OpenSlides' own `speaker.sort` action,
    and adds what OpenSlides lacks (ELMO, the room display, QR join, Slack). It still runs
-   standalone when there's no OpenSlides instance. *Whether OpenSlides' client API is
-   usable from outside the official client is unverified.* That's the first thing to
+   standalone when there's no OpenSlides instance. _Whether OpenSlides' client API is
+   usable from outside the official client is unverified._ That's the first thing to
    prove.
 
 ## Decisions already made (don't re-ask)
 
-- **Leaning (user, 2026-10-23): roll our own outright**, with an OpenSlides
-  compatibility or translation layer. Reasons given: yearly upstream releases, and the
-  weight of hosting OpenSlides locally, are non-starters. Not yet final; confirm before
-  building phase 4 (voting). The compatibility plan is in `research/openslides.md` →
-  "Compatibility surface".
+- **Roll our own (confirmed by the user, 2026-10-23).** Target: **SV DSA, not National.**
+  No coordination with the NTC is planned. OpenSlides compatibility stays file-level
+  (phase 6); see `research/openslides.md` → "Compatibility surface". Reasons: yearly
+  upstream releases, and the weight of hosting OpenSlides locally.
+- **Architecture as proposed** below (Bun/TS server, event log, one web app, Tauri as a
+  shell later). The user said "let's get building" after reading it, with no objection.
 
 From the user's opening brief:
 
-- Runs **on an officer's computer as a Tauri app**, *or* on a small dedicated machine
+- Runs **on an officer's computer as a Tauri app**, _or_ on a small dedicated machine
   wired to the big screen. The same software must do both.
 - Remote access through **cloudflared**, so the meeting has a public web presence with
   Cloudflare protection in front of it.
 - **Startup pairing by QR code**: the management QR is shown once at startup, then a
-  *different* QR is shown for members for the rest of the meeting. There's a secret way
+  _different_ QR is shown for members for the rest of the meeting. There's a secret way
   for an admin to reconnect, or to move the meeting to another computer.
 - Generic in design, DSA- and SV DSA-specific in defaults.
 
@@ -141,21 +142,21 @@ Why each piece:
 
 ### Trust model (the hard part)
 
-| Who | How they get in | Notes |
-| --- | --- | --- |
-| **Host** (the machine) | Physical access | Shows the admin pairing QR on its *own* screen, never on the display layout. |
-| **Chair / officers** | Scan the one-time pairing QR on the host screen → device gets a long-lived key | Roles: chair, secretary, credentials, timekeeper, stack-keeper. Delegable. Every action attributed. |
-| **Recovery** | A recovery code generated at first setup, kept in the chapter password manager (VaultWarden) | Re-pairs from a new device, or adopts an exported event log on a new host. |
-| **Members** | The room QR or a shortlink only *opens* the app. It is **not** a credential. | The credential comes from roster verification (open question 3). |
-| **Display viewers** | Read-only, no login | Must never show who voted which way on a secret ballot. |
+| Who                    | How they get in                                                                              | Notes                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| **Host** (the machine) | Physical access                                                                              | Shows the admin pairing QR on its _own_ screen, never on the display layout.                        |
+| **Chair / officers**   | Scan the one-time pairing QR on the host screen → device gets a long-lived key               | Roles: chair, secretary, credentials, timekeeper, stack-keeper. Delegable. Every action attributed. |
+| **Recovery**           | A recovery code generated at first setup, kept in the chapter password manager (VaultWarden) | Re-pairs from a new device, or adopts an exported event log on a new host.                          |
+| **Members**            | The room QR or a shortlink only _opens_ the app. It is **not** a credential.                 | The credential comes from roster verification (open question 3).                                    |
+| **Display viewers**    | Read-only, no login                                                                          | Must never show who voted which way on a secret ballot.                                             |
 
 Ballot modes, chosen per vote: **roll call** (named, public), **counted** (names visible
-to credentials/secretary only), **secret** (stores *that* a member voted, separately from
-*how*, with no link between them). Be honest in the docs: a "secret" ballot on a server the
+to credentials/secretary only), **secret** (stores _that_ a member voted, separately from
+_how_, with no link between them). Be honest in the docs: a "secret" ballot on a server the
 chair operates protects against other members, not against whoever operates the server.
 Contested officer elections should stay on OpaVote or similar.
 
-**Hybrid tallies:** in-room members may vote on their phones *or* by placard. The
+**Hybrid tallies:** in-room members may vote on their phones _or_ by placard. The
 secretary enters a hand count as an attributed manual tally, which is shown separately
 from app votes and summed into the total, so the combined number is always explainable.
 
@@ -166,10 +167,10 @@ from app votes and summed into the total, so the combined number is always expla
   and the privileged/subsidiary motions (previous question at 2/3, table, refer,
   postpone, recess, adjourn). Incidental requests (point of order, point of information,
   clarifying question) jump the speaking stack, with their own badge.
-- **Thresholds** as data: majority / two-thirds / unanimous, *of votes cast* or *of
-  members present*. Quorum computed live from credentialed attendance.
+- **Thresholds** as data: majority / two-thirds / unanimous, _of votes cast_ or _of
+  members present_. Quorum computed live from credentialed attendance.
 - **Progressive stack**: priority tiers configured per meeting (defaults: hasn't spoken
-  yet on this item > hasn't spoken today > everyone else; optional, *self-declared*
+  yet on this item > hasn't spoken today > everyone else; optional, _self-declared_
   priority that is never stored past the meeting or displayed), with chair override
   and a for/against alternation mode for debate.
 - **ELMO**: members tap a button; the display shows a count against a threshold the
@@ -185,6 +186,46 @@ from app votes and summed into the total, so the combined number is always expla
   projects only PDF and images and has no presenter remote.
 - **Breakouts**: groups, a timer, and a "return to main room" broadcast. Zoom integration
   comes later (see findings).
+
+### Implementation decisions (phases 1–2)
+
+- **Monorepo with Bun workspaces**: `packages/core` (pure domain: types, `decide`,
+  `reduce`, stack ordering, timer maths), `apps/server` (`Bun.serve`, HTTP + WebSocket,
+  `bun:sqlite`), `apps/web` (React + Vite: `/display`, `/chair`, `/join`, `/host`,
+  `/pair`). Tauri arrives in phase 5 as `apps/desktop`.
+- **Command → events → state.** A client sends a command. The server checks the role,
+  then `decide(state, cmd, actor, now)` returns events or an error. The events go to
+  SQLite and are folded through `reduce`. Both functions are pure, and `now` is injected
+  so tests are deterministic.
+- **Per-role views.** The server sends each client `viewFor(state, principal)`, so
+  private data (later: ballots, self-declared priority) never leaves the server.
+  Full-view snapshots for now; at under 300 clients a few KB each is fine.
+- **Clock**: timers are stored as start timestamps plus accumulated time. Clients
+  render them live, correcting with a server-time offset sent in every message.
+- **One SQLite file per meeting** (`data/meetings/<id>.sqlite`) plus `data/host.sqlite`
+  (credentials, the active-meeting pointer). Moving computers means copying the files.
+- **Stack ordering is computed, never hand-sorted.** Order is: interrupt kinds first
+  (point of order > point of personal privilege > point of information > clarifying
+  question), then the configured progressive tiers (default: not yet spoken on this item,
+  then fewer speeches on this item, then fewer speeches in the meeting), then request
+  time. The chair's only overrides are an explicit, visible "move to next" and "move to
+  back", which members can see. Optional for/against alternation for debate. This keeps
+  the order explainable to the room, which matters more than flexibility.
+- **Self-declared priority** (off by default) is held in server memory only, never in
+  the event log. A crash forgets it, which is the right failure.
+- **Auth, phase 1 shape**:
+  - **Pairing**: a one-time pairing token, shown on `/host`, which answers only
+    loopback requests that didn't come through the tunnel. Pairing gives a device a
+    random secret; only its hash is stored.
+  - **Recovery**: a recovery code created at first run and printed once, which can mint
+    new pairing tokens.
+  - **Members**: they join with a display name and get a session token.
+  - **Transport**: tokens travel in the `Authorization` header and the first WebSocket
+    message, never in URLs, and live in the client's `localStorage`. That means no
+    cookies, so no CSRF surface.
+  - Verification for voting is phase 4.
+- **No generic undo.** Each feature gets explicit inverse commands (re-queue, restore,
+  reopen), which stay legible in the log.
 
 ### Build order (proposed)
 
@@ -208,18 +249,18 @@ from app votes and summed into the total, so the combined number is always expla
 - **Venue Wi-Fi usually isolates clients.** Phones on guest/venue networks often can't
   reach a laptop on the same network, so "join on the local Wi-Fi" can't be the primary
   path. Primary: the public tunnel URL. Option for the dedicated box: run its own hotspot.
-  *(General knowledge, not yet tested at our venue.)*
+  _(General knowledge, not yet tested at our venue.)_
 - **Cloudflare Access can't front member voting at a general meeting.** The free Zero Trust
   tier is 50 seats (`mgmt` relies on that limit), and a general meeting can exceed that.
-  Access may still suit the *chair* paths. Member auth has to be app-level.
+  Access may still suit the _chair_ paths. Member auth has to be app-level.
 - **A room QR code is not proof of presence.** It gets photographed and posted to
   Slack. It may only open the app; eligibility has to come from somewhere else.
 - **Infrastructure rules apply.** A named tunnel on a real hostname needs a Cloudflare
   account and DNS. The chapter's account is off-limits (sibling-project convention), and
   any change to the user's own Cloudflare needs per-change approval through the `ops`
-  repo. Development can use `cloudflared` *quick tunnels* (`trycloudflare.com`), which
+  repo. Development can use `cloudflared` _quick tunnels_ (`trycloudflare.com`), which
   have a random URL, no account and no Access.
-- **Zoom breakouts:** my understanding, *unverified*, is that the REST API can only
+- **Zoom breakouts:** my understanding, _unverified_, is that the REST API can only
   pre-assign breakout rooms when a meeting is created or updated. Live control from
   outside the Zoom client likely needs a Zoom App or the Meeting SDK, running as host.
   Research this before promising it.
@@ -237,10 +278,10 @@ from app votes and summed into the total, so the combined number is always expla
 - [x] Prior-art survey (OpenSlides, Twin Cities DSA experience, OpaVote, Philly tool)
 - [x] `git init` (`master`), this plan, README
 - [x] OpenSlides deep-dive: adopters, codebase, NTC forks, feature coverage
-  (`research/openslides.md`)
+      (`research/openslides.md`)
 - [x] Checked OpenSlides slide handling and its import/export formats (`research/openslides.md`)
-- [ ] Answers to the open questions ← **current step**
-- [ ] Phase 1: foundations
+- [x] Q1 answered: roll our own, SV DSA only
+- [ ] Phase 1: foundations ← **current step**
 - [ ] Phase 2: stack, agenda, timers
 - [ ] Phase 3: display layouts
 - [ ] Phase 4: credentialing and voting
@@ -250,16 +291,13 @@ from app votes and summed into the total, so the combined number is always expla
 
 ## Open questions for the user
 
-1. **Confirm "roll our own"** (currently leaning; see Decisions). If confirmed: should
-   we tell the NTC early, so a migrate-to/from-OpenSlides path is something they'd
-   welcome rather than a rival? *Recommendation: yes, and build file-level
-   compatibility, not live API compatibility.*
+1. ~~Roll our own?~~ Answered 2026-10-23: yes, for SV DSA, not National.
 2. **Architecture**: OK with a Bun/TS server as a Tauri sidecar, the same binary
-   headless on a dedicated box, and an event-sourced core? *Recommendation: yes.*
+   headless on a dedicated box, and an event-sourced core? _Recommendation: yes._
 3. **Member verification for voting**: (a) a roster plus an emailed magic link before
    the meeting, (b) a credentials desk approving people by name in the room and on Zoom,
    or (c) both. Where would a roster come from: an export from `mgmt`, or National's
-   list? *Recommendation: (c), with (b) only as the fallback for walk-ins.*
+   list? _Recommendation: (c), with (b) only as the fallback for walk-ins._
 4. **Bylaws**: where can I read the current chapter bylaws and any standing rules
    (quorum, remote participation, voting thresholds, whether "members present" includes
    Zoom)? The website currently redirects to Linktree.
