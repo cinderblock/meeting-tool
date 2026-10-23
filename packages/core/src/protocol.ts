@@ -12,7 +12,7 @@ export type ClientMessage =
   | { t: "cmd"; id: number; command: unknown };
 
 export type ServerMessage =
-  | { t: "welcome"; viewer: Viewer; tokenRejected: boolean }
+  | { t: "welcome"; viewer: Viewer; tokenRejected: boolean; now: Millis }
   | { t: "view"; view: MeetingView; now: Millis }
   | { t: "result"; id: number; ok: true }
   | { t: "result"; id: number; ok: false; error: string }

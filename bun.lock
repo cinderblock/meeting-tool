@@ -10,6 +10,13 @@
         "typescript": "^7.0.2",
       },
     },
+    "apps/server": {
+      "name": "@meeting/server",
+      "dependencies": {
+        "@meeting/core": "workspace:*",
+        "valibot": "^1.5.0",
+      },
+    },
     "packages/core": {
       "name": "@meeting/core",
       "dependencies": {
@@ -19,6 +26,8 @@
   },
   "packages": {
     "@meeting/core": ["@meeting/core@workspace:packages/core"],
+
+    "@meeting/server": ["@meeting/server@workspace:apps/server"],
 
     "@oxfmt/binding-android-arm-eabi": ["@oxfmt/binding-android-arm-eabi@0.74.0", "", { "os": "android", "cpu": "arm" }, "sha512-xxQwrf5EPI5zxvuCTW8r6tzCTjPQ+h6+HqJ0iRKRy2zS1yBllt/xLVjoIyUc+FnR7g0a5g1SZv2yyDYhTItLbA=="],
 

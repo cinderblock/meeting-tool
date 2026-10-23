@@ -1,0 +1,13 @@
+{
+  "name": "@meeting/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/main.ts --data ../../data",
+    "start": "bun src/main.ts --data ../../data"
+  },
+  "dependencies": {
+    "@meeting/core": "workspace:*",
+    "valibot": "^1.5.0"
+  }
+}
