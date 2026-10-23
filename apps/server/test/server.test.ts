@@ -283,10 +283,19 @@ describe("server", () => {
     expect(
       (await post(`${base}/api/join`, { name: "X", location: "moon" })).status,
     ).toBe(400);
+    // A whole room behind one NAT address must get in...
     const statuses: number[] = [];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 80; i++) {
       statuses.push(
         (await post(`${base}/api/join`, { name: `P${i}`, location: "remote" }))
+          .status,
+      );
+    }
+    expect(statuses.every((s) => s === 200)).toBe(true);
+    // ...but a flood is cut off.
+    for (let i = 0; i < 300; i++) {
+      statuses.push(
+        (await post(`${base}/api/join`, { name: `F${i}`, location: "remote" }))
           .status,
       );
     }

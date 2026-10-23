@@ -80,7 +80,10 @@ export function startServer(options: ServerOptions) {
   let pendingRecovery = host.ensureRecoveryCode();
   if (pendingRecovery) options.onRecoveryCode?.(pendingRecovery);
 
-  const joinLimit = new RateLimiter(10, 60_000);
+  // Generous on purpose: behind the tunnel, every phone on the venue Wi-Fi
+  // shares one public address, and a whole room joins in the first minutes.
+  // This only stops a script flooding the participant list.
+  const joinLimit = new RateLimiter(300, 60_000);
   const pairLimit = new RateLimiter(10, 60_000);
   // Global, not per address: recovery is rare, and a distributed guesser is the threat.
   const recoverLimit = new RateLimiter(5, 60_000);
