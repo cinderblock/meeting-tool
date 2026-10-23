@@ -257,6 +257,37 @@ describe("stack rules", () => {
     expect(h.order()).toEqual(["Ana"]);
   });
 
+  test("officers can add a walk-in and queue them in one command", () => {
+    const h = new Harness();
+    const ana = h.person("Ana");
+    h.item();
+    h.run(FACILITATOR, {
+      type: "stack.request",
+      kind: "speak",
+      newParticipant: { name: "Rosa", location: "remote" },
+    });
+    expect(h.order()).toEqual(["Rosa"]);
+    expect(Object.values(h.state.participants).map((p) => p.name)).toContain(
+      "Rosa",
+    );
+    // Members can't, and the two ways of naming someone can't be mixed.
+    expect(
+      h.try(member(ana), {
+        type: "stack.request",
+        kind: "speak",
+        newParticipant: { name: "Sock puppet", location: "room" },
+      }),
+    ).toEqual({ ok: false, error: "Only officers can add people." });
+    expect(
+      h.try(FACILITATOR, {
+        type: "stack.request",
+        kind: "speak",
+        participantId: ana,
+        newParticipant: { name: "Both", location: "room" },
+      }).ok,
+    ).toBe(false);
+  });
+
   test("malformed commands are rejected before they reach the rules", () => {
     const h = new Harness();
     expect(h.try(CHAIR, { type: "agenda.add", title: "" }).ok).toBe(false);
