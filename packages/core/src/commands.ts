@@ -1,0 +1,223 @@
+import * as v from "valibot";
+import { INTERRUPT_KINDS } from "./types.ts";
+
+/**
+ * What clients ask for. A command is a request, not a fact: `decide` checks it
+ * against the state and the actor's role, then turns it into events.
+ *
+ * Commands arrive from untrusted clients, so each is defined as a runtime
+ * schema and the TypeScript type is derived from it. They can't drift apart.
+ */
+
+const id = v.pipe(v.string(), v.minLength(1), v.maxLength(64));
+const text = (max: number) => v.pipe(v.string(), v.trim(), v.maxLength(max));
+const name = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80));
+/** A duration up to 24 hours, or `null` for untimed. */
+const duration = v.nullable(
+  v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(86_400_000)),
+);
+const index = v.pipe(v.number(), v.integer(), v.minValue(0));
+
+const agendaKind = v.picklist([
+  "business",
+  "discussion",
+  "presentation",
+  "report",
+  "breakout",
+  "break",
+  "other",
+]);
+const entryKind = v.picklist(["speak", ...INTERRUPT_KINDS]);
+const stance = v.nullable(v.picklist(["for", "against"]));
+const location = v.picklist(["room", "remote"]);
+const tier = v.picklist([
+  "first_on_item",
+  "fewer_on_item",
+  "fewer_in_meeting",
+  "self_priority",
+]);
+
+const cmd = <T extends string, E extends v.ObjectEntries>(
+  type: T,
+  entries: E,
+) => v.strictObject({ type: v.literal(type), ...entries });
+
+export const CommandSchema = v.variant("type", [
+  cmd("meeting.rename", { title: name }),
+  cmd("meeting.configure", {
+    config: v.strictObject({
+      speakerLimitMs: v.optional(duration),
+      progressiveTiers: v.optional(
+        v.pipe(
+          v.array(tier),
+          v.maxLength(4),
+          v.check(
+            (ts) => new Set(ts).size === ts.length,
+            "Tiers must be unique",
+          ),
+        ),
+      ),
+      selfPriorityEnabled: v.optional(v.boolean()),
+      elmoThreshold: v.optional(
+        v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1))),
+      ),
+    }),
+  }),
+  cmd("meeting.start", {}),
+  cmd("meeting.recess", {}),
+  cmd("meeting.resume", {}),
+  cmd("meeting.end", {}),
+
+  cmd("agenda.add", {
+    title: name,
+    kind: v.optional(agendaKind),
+    notes: v.optional(text(4000)),
+    plannedMs: v.optional(duration),
+    speakerLimitMs: v.optional(duration),
+    /** Insert position; defaults to the end. */
+    index: v.optional(index),
+  }),
+  cmd("agenda.update", {
+    id,
+    changes: v.strictObject({
+      title: v.optional(name),
+      kind: v.optional(agendaKind),
+      notes: v.optional(text(4000)),
+      plannedMs: v.optional(duration),
+      speakerLimitMs: v.optional(duration),
+      debateMode: v.optional(v.boolean()),
+    }),
+  }),
+  cmd("agenda.remove", { id }),
+  cmd("agenda.move", { id, index }),
+  cmd("agenda.activate", { id }),
+  cmd("agenda.complete", { id }),
+  cmd("agenda.reopen", { id }),
+  cmd("stack.open", { itemId: id }),
+  cmd("stack.close", { itemId: id }),
+
+  /** An officer adding someone who isn't on a device: a raised hand, a phone caller. */
+  cmd("participant.add", {
+    name,
+    pronouns: v.optional(text(40)),
+    location,
+  }),
+  cmd("participant.update", {
+    id,
+    changes: v.strictObject({
+      name: v.optional(name),
+      pronouns: v.optional(text(40)),
+      location: v.optional(location),
+    }),
+  }),
+  cmd("participant.remove", { id }),
+
+  cmd("stack.request", {
+    /** Defaults to the current agenda item. */
+    itemId: v.optional(id),
+    kind: entryKind,
+    stance: v.optional(stance),
+    /** Members may only request for themselves; officers for anyone. */
+    participantId: v.optional(id),
+    /** Honoured only when enabled, and never recorded. See `Ephemeral`. */
+    selfPriority: v.optional(v.boolean()),
+  }),
+  cmd("stack.withdraw", { entryId: id }),
+  cmd("stack.remove", { entryId: id }),
+  cmd("stack.move", {
+    entryId: id,
+    to: v.nullable(v.picklist(["next", "back"])),
+  }),
+  cmd("stack.requeue", { entryId: id }),
+
+  /** Give the floor to `entryId`, or to the head of the order if omitted. */
+  cmd("floor.give", { itemId: v.optional(id), entryId: v.optional(id) }),
+  cmd("floor.end", { itemId: v.optional(id) }),
+  cmd("floor.pause", { itemId: v.optional(id) }),
+  cmd("floor.resume", { itemId: v.optional(id) }),
+
+  cmd("elmo.raise", { itemId: v.optional(id) }),
+  cmd("elmo.lower", { itemId: v.optional(id) }),
+  cmd("elmo.clear", { itemId: v.optional(id) }),
+
+  cmd("timer.create", {
+    label: name,
+    durationMs: duration,
+    itemId: v.optional(v.nullable(id)),
+    start: v.optional(v.boolean()),
+  }),
+  cmd("timer.start", { id }),
+  cmd("timer.pause", { id }),
+  cmd("timer.reset", { id }),
+  cmd("timer.delete", { id }),
+
+  cmd("display.set", {
+    changes: v.strictObject({
+      layout: v.optional(
+        v.picklist(["standard", "stack", "agenda", "message"]),
+      ),
+      message: v.optional(text(500)),
+      showJoinCode: v.optional(v.boolean()),
+    }),
+  }),
+]);
+
+export type Command = v.InferOutput<typeof CommandSchema>;
+export type CommandType = Command["type"];
+
+export function parseCommand(
+  input: unknown,
+): { ok: true; command: Command } | { ok: false; error: string } {
+  const result = v.safeParse(CommandSchema, input);
+  if (result.success) return { ok: true, command: result.output };
+  const issue = result.issues[0];
+  const path = issue?.path?.map((p) => String(p.key)).join(".");
+  return {
+    ok: false,
+    error: `Invalid command${path ? ` at ${path}` : ""}: ${issue?.message ?? "unknown"}`,
+  };
+}
+
+/**
+ * Who may issue each command. `member` commands may also be issued by
+ * officers on someone's behalf; members are restricted to themselves.
+ */
+export const PERMISSIONS: Record<CommandType, "chair" | "officer" | "member"> =
+  {
+    "meeting.rename": "chair",
+    "meeting.configure": "chair",
+    "meeting.start": "chair",
+    "meeting.end": "chair",
+    "meeting.recess": "officer",
+    "meeting.resume": "officer",
+    "agenda.add": "chair",
+    "agenda.update": "chair",
+    "agenda.remove": "chair",
+    "agenda.move": "chair",
+    "agenda.activate": "officer",
+    "agenda.complete": "officer",
+    "agenda.reopen": "officer",
+    "stack.open": "officer",
+    "stack.close": "officer",
+    "participant.add": "officer",
+    "participant.update": "member",
+    "participant.remove": "officer",
+    "stack.request": "member",
+    "stack.withdraw": "member",
+    "stack.remove": "officer",
+    "stack.move": "officer",
+    "stack.requeue": "officer",
+    "floor.give": "officer",
+    "floor.end": "officer",
+    "floor.pause": "officer",
+    "floor.resume": "officer",
+    "elmo.raise": "member",
+    "elmo.lower": "member",
+    "elmo.clear": "officer",
+    "timer.create": "officer",
+    "timer.start": "officer",
+    "timer.pause": "officer",
+    "timer.reset": "officer",
+    "timer.delete": "officer",
+    "display.set": "officer",
+  };

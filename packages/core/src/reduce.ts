@@ -1,0 +1,378 @@
+import { startClock, stopClock, stoppedClock } from "./clock.ts";
+import type { MeetingEvent } from "./events.ts";
+import {
+  DEFAULT_CONFIG,
+  type Id,
+  type MeetingState,
+  type Millis,
+  type StackEntry,
+} from "./types.ts";
+
+export function emptyMeeting(id: Id, title: string, at: Millis): MeetingState {
+  return {
+    id,
+    title,
+    createdAt: at,
+    phase: "not_started",
+    startedAt: null,
+    endedAt: null,
+    clock: stoppedClock(),
+    config: { ...DEFAULT_CONFIG },
+    agendaOrder: [],
+    agenda: {},
+    currentItemId: null,
+    participants: {},
+    stack: {},
+    timers: {},
+    elmo: {},
+    display: { layout: "standard", message: "", showJoinCode: true },
+  };
+}
+
+/** Folds a whole log. The first event must be `meeting.created`. */
+export function replay(events: Iterable<MeetingEvent>): MeetingState | null {
+  let state: MeetingState | null = null;
+  for (const event of events) {
+    if (event.type === "meeting.created") {
+      state = emptyMeeting(event.meetingId, event.title, event.at);
+    } else if (state) {
+      state = reduce(state, event);
+    }
+  }
+  return state;
+}
+
+/**
+ * Applies one event. Pure: returns a new state and never mutates `prev`, so
+ * views can compare by reference. Events were validated by `decide` when they
+ * were recorded, so this trusts them, but it still ignores references to
+ * things that don't exist rather than throwing, so one bad record can't make
+ * a whole log unreadable.
+ */
+export function reduce(prev: MeetingState, event: MeetingEvent): MeetingState {
+  const state = applyEvent(prev, event);
+  return state === prev ? prev : syncClocks(state, event.at);
+}
+
+function applyEvent(s: MeetingState, e: MeetingEvent): MeetingState {
+  switch (e.type) {
+    case "meeting.created":
+      return s;
+    case "meeting.renamed":
+      return { ...s, title: e.title };
+    case "meeting.configured":
+      return { ...s, config: { ...s.config, ...e.config } };
+    case "meeting.started":
+      return s.phase === "not_started"
+        ? { ...s, phase: "in_session", startedAt: e.at }
+        : s;
+    case "meeting.recessed":
+      return s.phase === "in_session" ? { ...s, phase: "recess" } : s;
+    case "meeting.resumed":
+      return s.phase === "recess" ? { ...s, phase: "in_session" } : s;
+    case "meeting.ended":
+      return { ...s, phase: "ended", endedAt: e.at };
+
+    case "agenda.added": {
+      const order = [...s.agendaOrder];
+      order.splice(clampIndex(e.index, order.length), 0, e.item.id);
+      return {
+        ...s,
+        agendaOrder: order,
+        agenda: {
+          ...s.agenda,
+          [e.item.id]: {
+            ...e.item,
+            status: "pending",
+            clock: stoppedClock(),
+            stackOpen: true,
+            debateMode: false,
+          },
+        },
+      };
+    }
+    case "agenda.updated":
+      return patchItem(s, e.id, e.changes);
+    case "agenda.removed": {
+      if (!s.agenda[e.id]) return s;
+      const { [e.id]: _removed, ...agenda } = s.agenda;
+      return {
+        ...s,
+        agenda,
+        agendaOrder: s.agendaOrder.filter((id) => id !== e.id),
+        currentItemId: s.currentItemId === e.id ? null : s.currentItemId,
+      };
+    }
+    case "agenda.moved": {
+      if (!s.agenda[e.id]) return s;
+      const order = s.agendaOrder.filter((id) => id !== e.id);
+      order.splice(clampIndex(e.index, order.length), 0, e.id);
+      return { ...s, agendaOrder: order };
+    }
+    case "agenda.activated": {
+      if (!s.agenda[e.id]) return s;
+      let next = s;
+      if (s.currentItemId && s.currentItemId !== e.id) {
+        next = endFloor(next, s.currentItemId, e.at);
+        next = patchItem(next, s.currentItemId, { status: "done" });
+      }
+      next = patchItem(next, e.id, { status: "active" });
+      return { ...next, currentItemId: e.id };
+    }
+    case "agenda.completed": {
+      if (!s.agenda[e.id]) return s;
+      let next = endFloor(s, e.id, e.at);
+      next = patchItem(next, e.id, { status: "done" });
+      return s.currentItemId === e.id ? { ...next, currentItemId: null } : next;
+    }
+    case "agenda.reopened":
+      return s.agenda[e.id]?.status === "done"
+        ? patchItem(s, e.id, { status: "pending" })
+        : s;
+    case "stack.opened":
+      return patchItem(s, e.itemId, { stackOpen: true });
+    case "stack.closed":
+      return patchItem(s, e.itemId, { stackOpen: false });
+
+    case "participant.joined":
+      return {
+        ...s,
+        participants: {
+          ...s.participants,
+          [e.participant.id]: {
+            ...e.participant,
+            joinedAt: e.at,
+            removedAt: null,
+          },
+        },
+      };
+    case "participant.updated": {
+      const p = s.participants[e.id];
+      if (!p) return s;
+      return {
+        ...s,
+        participants: { ...s.participants, [e.id]: { ...p, ...e.changes } },
+      };
+    }
+    case "participant.removed": {
+      const p = s.participants[e.id];
+      if (!p) return s;
+      let next: MeetingState = {
+        ...s,
+        participants: { ...s.participants, [e.id]: { ...p, removedAt: e.at } },
+      };
+      for (const entry of Object.values(s.stack)) {
+        if (entry.participantId === e.id && entry.status === "queued") {
+          next = patchEntry(next, entry.id, {
+            status: "removed",
+            endedAt: e.at,
+          });
+        }
+      }
+      return next;
+    }
+
+    case "stack.requested":
+      return {
+        ...s,
+        stack: {
+          ...s.stack,
+          [e.entry.id]: {
+            ...e.entry,
+            requestedAt: e.at,
+            status: "queued",
+            chairMove: null,
+            clock: stoppedClock(),
+            paused: false,
+            startedAt: null,
+            endedAt: null,
+          },
+        },
+      };
+    case "stack.withdrawn":
+      return ifStatus(s, e.entryId, ["queued"], {
+        status: "withdrawn",
+        endedAt: e.at,
+      });
+    case "stack.removed":
+      return ifStatus(s, e.entryId, ["queued", "speaking"], {
+        status: "removed",
+        endedAt: e.at,
+      });
+    case "stack.moved":
+      return ifStatus(s, e.entryId, ["queued"], {
+        chairMove: e.to ? { to: e.to, at: e.at } : null,
+      });
+    case "stack.requeued":
+      return ifStatus(s, e.entryId, ["done", "withdrawn", "removed"], {
+        status: "queued",
+        chairMove: null,
+        endedAt: null,
+      });
+    case "floor.given": {
+      const entry = s.stack[e.entryId];
+      if (!entry || entry.status !== "queued") return s;
+      const next = endFloor(s, entry.itemId, e.at);
+      return patchEntry(next, e.entryId, {
+        status: "speaking",
+        startedAt: e.at,
+        paused: false,
+      });
+    }
+    case "floor.ended":
+      return ifStatus(s, e.entryId, ["speaking"], {
+        status: "done",
+        endedAt: e.at,
+      });
+    case "floor.paused":
+      return ifStatus(s, e.entryId, ["speaking"], { paused: true });
+    case "floor.resumed":
+      return ifStatus(s, e.entryId, ["speaking"], { paused: false });
+
+    case "elmo.raised":
+      return {
+        ...s,
+        elmo: {
+          ...s.elmo,
+          [e.itemId]: { ...s.elmo[e.itemId], [e.participantId]: e.at },
+        },
+      };
+    case "elmo.lowered": {
+      const raised = s.elmo[e.itemId];
+      if (!raised?.[e.participantId]) return s;
+      const { [e.participantId]: _lowered, ...rest } = raised;
+      return { ...s, elmo: { ...s.elmo, [e.itemId]: rest } };
+    }
+    case "elmo.cleared":
+      return { ...s, elmo: { ...s.elmo, [e.itemId]: {} } };
+
+    case "timer.created":
+      return {
+        ...s,
+        timers: {
+          ...s.timers,
+          [e.timer.id]: { ...e.timer, clock: stoppedClock() },
+        },
+      };
+    case "timer.started":
+      return patchTimer(s, e.id, (t) => ({
+        ...t,
+        clock: startClock(t.clock, e.at),
+      }));
+    case "timer.paused":
+      return patchTimer(s, e.id, (t) => ({
+        ...t,
+        clock: stopClock(t.clock, e.at),
+      }));
+    case "timer.reset":
+      return patchTimer(s, e.id, (t) => ({ ...t, clock: stoppedClock() }));
+    case "timer.deleted": {
+      if (!s.timers[e.id]) return s;
+      const { [e.id]: _deleted, ...timers } = s.timers;
+      return { ...s, timers };
+    }
+
+    case "display.changed":
+      return { ...s, display: { ...s.display, ...e.changes } };
+  }
+}
+
+/**
+ * Starts and stops the meeting, item and speaker clocks so each runs exactly
+ * when it should. Deriving this after every event, rather than hand-coding it
+ * in each case above, is what keeps a recess from forgetting a speaker's clock.
+ */
+function syncClocks(s: MeetingState, now: Millis): MeetingState {
+  const inSession = s.phase === "in_session";
+  let next = s;
+
+  const meetingClock = inSession
+    ? startClock(s.clock, now)
+    : stopClock(s.clock, now);
+  if (meetingClock !== s.clock) next = { ...next, clock: meetingClock };
+
+  for (const item of Object.values(s.agenda)) {
+    const shouldRun = inSession && item.status === "active";
+    const clock = shouldRun
+      ? startClock(item.clock, now)
+      : stopClock(item.clock, now);
+    if (clock !== item.clock) {
+      next = {
+        ...next,
+        agenda: { ...next.agenda, [item.id]: { ...item, clock } },
+      };
+    }
+  }
+
+  for (const entry of Object.values(s.stack)) {
+    if (entry.status !== "speaking" && entry.clock.runningSince === null) {
+      continue;
+    }
+    const shouldRun = inSession && entry.status === "speaking" && !entry.paused;
+    const clock = shouldRun
+      ? startClock(entry.clock, now)
+      : stopClock(entry.clock, now);
+    if (clock !== entry.clock) {
+      next = {
+        ...next,
+        stack: { ...next.stack, [entry.id]: { ...entry, clock } },
+      };
+    }
+  }
+  return next;
+}
+
+/** Ends whoever holds the floor on an item. */
+function endFloor(s: MeetingState, itemId: Id, at: Millis): MeetingState {
+  let next = s;
+  for (const entry of Object.values(s.stack)) {
+    if (entry.itemId === itemId && entry.status === "speaking") {
+      next = patchEntry(next, entry.id, { status: "done", endedAt: at });
+    }
+  }
+  return next;
+}
+
+function patchItem(
+  s: MeetingState,
+  id: Id,
+  changes: Partial<MeetingState["agenda"][Id]>,
+): MeetingState {
+  const item = s.agenda[id];
+  if (!item) return s;
+  return { ...s, agenda: { ...s.agenda, [id]: { ...item, ...changes } } };
+}
+
+function patchEntry(
+  s: MeetingState,
+  id: Id,
+  changes: Partial<StackEntry>,
+): MeetingState {
+  const entry = s.stack[id];
+  if (!entry) return s;
+  return { ...s, stack: { ...s.stack, [id]: { ...entry, ...changes } } };
+}
+
+function ifStatus(
+  s: MeetingState,
+  id: Id,
+  from: StackEntry["status"][],
+  changes: Partial<StackEntry>,
+): MeetingState {
+  const entry = s.stack[id];
+  return entry && from.includes(entry.status) ? patchEntry(s, id, changes) : s;
+}
+
+function patchTimer(
+  s: MeetingState,
+  id: Id,
+  f: (t: MeetingState["timers"][Id]) => MeetingState["timers"][Id],
+): MeetingState {
+  const timer = s.timers[id];
+  if (!timer) return s;
+  return { ...s, timers: { ...s.timers, [id]: f(timer) } };
+}
+
+function clampIndex(index: number, length: number): number {
+  return Math.max(0, Math.min(length, Math.floor(index)));
+}

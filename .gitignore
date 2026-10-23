@@ -1,0 +1,10 @@
+node_modules/
+dist/
+
+# Meeting data: event logs and credentials. Real meetings hold member names, so
+# never commit them. Tests use temporary directories.
+/data/
+*.sqlite
+*.sqlite-*
+
+.env*.local

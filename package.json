@@ -1,0 +1,24 @@
+{
+  "name": "svdsa-meeting-tool",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --filter '@meeting/server' --filter '@meeting/web' dev",
+    "build": "bun run --filter '@meeting/web' build",
+    "start": "bun run build && bun run --filter '@meeting/server' start",
+    "test": "bun test",
+    "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web",
+    "check": "bun run typecheck && bun run fmt:check && bun test",
+    "fmt": "oxfmt --write .",
+    "fmt:check": "oxfmt --check ."
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "oxfmt": "^0.74.0",
+    "typescript": "^7.0.2"
+  }
+}
