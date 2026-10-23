@@ -1,0 +1,315 @@
+/*
+ * The display scales with the screen: everything is sized in `em` off a root
+ * size derived from the viewport, so a 1080p TV, a 4K projector and a
+ * screen-shared Zoom window all get the same composition.
+ */
+
+.display {
+  font-size: min(1.55vw, 2.75vh);
+  height: 100vh;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  background: var(--bg);
+  cursor: none;
+}
+
+.display:hover {
+  cursor: default;
+}
+
+.d-top {
+  display: flex;
+  align-items: center;
+  gap: 1.2em;
+  padding: 0.9em 1.6em;
+  border-bottom: 1px solid var(--border);
+}
+
+.d-title {
+  font-size: 1.35em;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.d-clock {
+  font-size: 1.35em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.d-main {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr;
+  gap: 1.4em;
+  padding: 1.4em 1.6em;
+  min-height: 0;
+}
+
+.d-panel {
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.7em;
+  padding: 1.1em 1.3em;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.d-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  font-size: 0.75em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  margin-bottom: 0.6em;
+}
+
+.d-item-title {
+  font-size: 2em;
+  font-weight: 750;
+  line-height: 1.1;
+}
+
+.d-notes {
+  margin-top: 0.6em;
+  font-size: 1.05em;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.d-left {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 1.4em;
+  min-height: 0;
+}
+
+/* Name on the left, the clock big on the right, the bar under both. */
+.d-speaker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr auto;
+  column-gap: 1em;
+  align-items: center;
+}
+
+.d-speaker > .d-label,
+.d-speaker > .progress {
+  grid-column: 1 / -1;
+}
+
+.d-speaker-name .pronouns {
+  display: block;
+  font-size: 0.45em;
+  font-weight: 500;
+  margin-top: 0.2em;
+}
+
+.d-speaker-name .badge {
+  font-size: 0.3em;
+}
+
+.d-speaker-name {
+  font-size: 2.7em;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.d-speaker-time {
+  font-size: 4.2em;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.d-speaker-time.over {
+  color: var(--bad);
+}
+
+.d-speaker-time.near {
+  color: var(--warn);
+}
+
+.d-speaker .progress {
+  height: 0.45em;
+  margin-top: 0.6em;
+}
+
+.d-queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  flex: 1;
+}
+
+.d-queue li {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  padding: 0.5em 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.2em;
+}
+
+.d-queue li:first-child {
+  font-size: 1.45em;
+}
+
+.d-queue .pos {
+  width: 1.8em;
+  height: 1.8em;
+  font-size: 0.8em;
+}
+
+.d-queue li:first-child .pos {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.d-queue .badges {
+  display: flex;
+  gap: 0.3em;
+  flex-wrap: wrap;
+  font-size: 0.75em;
+}
+
+.d-more {
+  color: var(--ink-3);
+  padding-top: 0.5em;
+}
+
+.d-bottom {
+  display: flex;
+  align-items: center;
+  gap: 1.2em;
+  padding: 0 1.6em 1.2em;
+}
+
+.d-chip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.6em;
+  padding: 0.5em 0.9em;
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  font-weight: 600;
+}
+
+.d-chip .tabular {
+  font-size: 1.3em;
+  font-weight: 700;
+}
+
+.d-elmo {
+  border-color: var(--warn);
+}
+
+.d-elmo.hot {
+  background: color-mix(in srgb, var(--warn) 22%, var(--surface));
+}
+
+.d-join {
+  display: flex;
+  align-items: center;
+  gap: 0.9em;
+  margin-left: auto;
+}
+
+.d-join .qr {
+  width: 5.5em;
+}
+
+.d-join-text {
+  text-align: right;
+  font-weight: 600;
+}
+
+.d-join-url {
+  font-size: 1.15em;
+  font-weight: 750;
+}
+
+.d-message {
+  display: grid;
+  place-items: center;
+  padding: 2em;
+  text-align: center;
+  font-size: 3.2em;
+  font-weight: 750;
+  line-height: 1.15;
+  white-space: pre-wrap;
+}
+
+.d-banner {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 650;
+  font-size: 1.25em;
+  padding: 0.5em 1.6em;
+  text-align: center;
+}
+
+/* Agenda layout */
+.d-agenda {
+  padding: 1.4em 1.6em;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.d-agenda ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.d-agenda li {
+  display: grid;
+  grid-template-columns: 2em 1fr auto;
+  gap: 0.8em;
+  align-items: baseline;
+  padding: 0.55em 0.4em;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.3em;
+}
+
+.d-agenda li.done {
+  color: var(--ink-3);
+}
+
+.d-agenda li.active {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 0.4em;
+  font-weight: 700;
+}
+
+/* Stack layout: the queue, big */
+.d-stack-only {
+  grid-template-columns: 1fr 1.6fr;
+}
+
+.d-offline {
+  position: fixed;
+  top: 0.8em;
+  right: 0.8em;
+  background: var(--bad);
+  color: #fff;
+  padding: 0.4em 0.8em;
+  border-radius: 0.4em;
+  font-weight: 700;
+  font-size: 0.9em;
+}

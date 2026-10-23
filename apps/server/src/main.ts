@@ -24,17 +24,21 @@ const app = startServer({
     ? webDist
     : null,
   onRecoveryCode(code) {
-    console.log(
-      [
-        "",
-        "  ┌───────────────────────────────────────────────────────────┐",
-        "  │  RECOVERY CODE (shown once, keep it in the password vault) │",
-        `  │  ${code.padEnd(57)}│`,
-        "  │  It lets you re-pair an officer device if all are lost.    │",
-        "  └───────────────────────────────────────────────────────────┘",
-        "",
-      ].join("\n"),
-    );
+    const lines = [
+      "RECOVERY CODE: shown once. Keep it in the password vault.",
+      "",
+      code,
+      "",
+      "It re-pairs a chair device if every officer device is lost.",
+    ];
+    const width = Math.max(...lines.map((l) => l.length));
+    const bar = "─".repeat(width + 4);
+    const box = [
+      `┌${bar}┐`,
+      ...lines.map((l) => `│  ${l.padEnd(width)}  │`),
+      `└${bar}┘`,
+    ];
+    console.log(["", ...box.map((l) => `  ${l}`), ""].join("\n"));
   },
 });
 

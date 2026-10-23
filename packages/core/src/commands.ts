@@ -119,6 +119,13 @@ export const CommandSchema = v.variant("type", [
     stance: v.optional(stance),
     /** Members may only request for themselves; officers for anyone. */
     participantId: v.optional(id),
+    /**
+     * Officers only: someone not yet in the meeting (a raised hand, a phone
+     * caller). Adds them and queues them in one step.
+     */
+    newParticipant: v.optional(
+      v.strictObject({ name, pronouns: v.optional(text(40)), location }),
+    ),
     /** Honoured only when enabled, and never recorded. See `Ephemeral`. */
     selfPriority: v.optional(v.boolean()),
   }),

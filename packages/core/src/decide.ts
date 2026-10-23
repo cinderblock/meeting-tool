@@ -177,7 +177,25 @@ function decideBodies(
 
     case "stack.request": {
       const it = item(c.itemId);
-      const who = subject(c.participantId);
+      const added: EventBody[] = [];
+      let who: Id;
+      if (c.newParticipant) {
+        if (actor.kind === "member") refuse("Only officers can add people.");
+        if (c.participantId)
+          refuse("Choose an existing participant or a new one, not both.");
+        who = ctx.newId();
+        added.push({
+          type: "participant.joined",
+          participant: {
+            id: who,
+            name: c.newParticipant.name,
+            pronouns: c.newParticipant.pronouns ?? "",
+            location: c.newParticipant.location,
+          },
+        });
+      } else {
+        who = subject(c.participantId);
+      }
       if (!it.stackOpen && !isOfficer)
         refuse("The stack is closed for this item.");
       const existing = Object.values(s.stack).find(
@@ -196,6 +214,7 @@ function decideBodies(
         );
       }
       return [
+        ...added,
         {
           type: "stack.requested",
           entry: {

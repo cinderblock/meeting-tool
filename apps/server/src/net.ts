@@ -32,16 +32,39 @@ export function clientAddress(req: Request, server: Server<unknown>): string {
   return ip;
 }
 
-/** `http://<address>:<port>` for each non-internal IPv4 interface. */
+/**
+ * How likely an address is to be the one phones on the venue network can
+ * reach. Lower is better: home/venue ranges first, then larger private
+ * ranges, then VPN-style carrier-grade NAT (Tailscale and friends) last.
+ * Link-local addresses are useless to anyone else and are dropped.
+ */
+function addressRank(ip: string): number | null {
+  const [a, b] = ip.split(".").map(Number) as [number, number];
+  if (a === 169 && b === 254) return null;
+  if (a === 192 && b === 168) return 0;
+  if (a === 10) return 1;
+  if (a === 172 && b >= 16 && b <= 31) return 2;
+  if (a === 100 && b >= 64 && b <= 127) return 4;
+  return 3;
+}
+
+/**
+ * `http://<address>:<port>` for each usable IPv4 interface, most likely
+ * reachable first. A guess: machines with VPNs and virtual switches have many
+ * candidates, which is why `--public-url` exists.
+ */
 export function lanUrls(port: number): string[] {
-  const urls: string[] = [];
+  const found: { ip: string; rank: number }[] = [];
   for (const addresses of Object.values(networkInterfaces())) {
     for (const a of addresses ?? []) {
-      if (a.family === "IPv4" && !a.internal)
-        urls.push(`http://${a.address}:${port}`);
+      if (a.family !== "IPv4" || a.internal) continue;
+      const rank = addressRank(a.address);
+      if (rank !== null) found.push({ ip: a.address, rank });
     }
   }
-  return urls;
+  return found
+    .sort((x, y) => x.rank - y.rank)
+    .map(({ ip }) => `http://${ip}:${port}`);
 }
 
 /** A fixed-window rate limiter. Enough to stop a script hammering join or recovery. */

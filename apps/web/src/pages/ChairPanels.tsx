@@ -1,0 +1,866 @@
+import { useState } from "react";
+import {
+  PROGRESSIVE_TIER_LABELS,
+  elapsed,
+  formatDuration,
+  type AgendaItem,
+  type AgendaKind,
+  type DisplayLayout,
+  type MeetingView,
+  type ProgressiveTier,
+} from "@meeting/core";
+import {
+  confirmTwice,
+  fromMinutes,
+  minutes,
+  Person,
+  type Run,
+} from "../components/bits.tsx";
+import { useNow, type Connection } from "../lib/connection.ts";
+import { api } from "../lib/session.ts";
+
+const KINDS: { value: AgendaKind; label: string }[] = [
+  { value: "business", label: "Business" },
+  { value: "discussion", label: "Discussion" },
+  { value: "presentation", label: "Presentation" },
+  { value: "report", label: "Report" },
+  { value: "breakout", label: "Breakout" },
+  { value: "break", label: "Break" },
+  { value: "other", label: "Other" },
+];
+
+// ------------------------------------------------------------------ agenda
+
+export function AgendaPanel({
+  view,
+  conn,
+  run,
+  isChair,
+}: {
+  view: MeetingView;
+  conn: Connection;
+  run: Run;
+  isChair: boolean;
+}) {
+  const now = useNow(conn, 1000);
+  const [editing, setEditing] = useState<string | null>(null);
+  const planned = view.agenda.reduce((sum, i) => sum + (i.plannedMs ?? 0), 0);
+  const spent = view.agenda.reduce((sum, i) => sum + elapsed(i.clock, now), 0);
+  const remainingPlanned = view.agenda
+    .filter((i) => i.status !== "done")
+    .reduce(
+      (sum, i) => sum + Math.max(0, (i.plannedMs ?? 0) - elapsed(i.clock, now)),
+      0,
+    );
+
+  return (
+    <section className="card">
+      <header>
+        <h2 style={{ flex: 1 }}>Agenda</h2>
+        {planned > 0 && (
+          <span
+            className="small muted tabular"
+            title="Time spent / time planned"
+          >
+            {formatDuration(spent)} / {formatDuration(planned)}
+          </span>
+        )}
+      </header>
+      {planned > 0 && view.meeting.phase !== "ended" && (
+        <p className="small faint" style={{ marginTop: "-0.4rem" }}>
+          On plan, the rest takes {formatDuration(remainingPlanned)}: done about{" "}
+          {new Date(now + remainingPlanned).toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit",
+          })}
+          .
+        </p>
+      )}
+      {view.agenda.length === 0 && (
+        <p className="empty">No agenda items yet.</p>
+      )}
+      <div>
+        {view.agenda.map((item, index) =>
+          editing === item.id ? (
+            <ItemEditor
+              key={item.id}
+              item={item}
+              onCancel={() => setEditing(null)}
+              onSave={async (changes) => {
+                if (await run({ type: "agenda.update", id: item.id, changes }))
+                  setEditing(null);
+              }}
+              onRemove={async () => {
+                if (await run({ type: "agenda.remove", id: item.id }))
+                  setEditing(null);
+              }}
+              onMove={(delta) => {
+                const target = index + delta;
+                if (target >= 0 && target < view.agenda.length) {
+                  run({ type: "agenda.move", id: item.id, index: target });
+                }
+              }}
+              canMoveUp={index > 0}
+              canMoveDown={index < view.agenda.length - 1}
+            />
+          ) : (
+            <div key={item.id} className={`agenda-item ${item.status}`}>
+              <span className="tabular faint">{index + 1}</span>
+              <span className="agenda-title">
+                {item.title}
+                <div className="small faint" style={{ fontWeight: 450 }}>
+                  {KINDS.find((k) => k.value === item.kind)?.label}
+                  {(item.status !== "pending" || item.plannedMs !== null) &&
+                    " · "}
+                  {item.status !== "pending" &&
+                    formatDuration(elapsed(item.clock, now))}
+                  {item.status !== "pending" &&
+                    item.plannedMs !== null &&
+                    " / "}
+                  {item.plannedMs !== null && formatDuration(item.plannedMs)}
+                </div>
+              </span>
+              <span className="row" style={{ gap: "0.25rem" }}>
+                {item.status === "active" ? (
+                  <button
+                    className="btn-small"
+                    onClick={() =>
+                      run({ type: "agenda.complete", id: item.id })
+                    }
+                  >
+                    Finish
+                  </button>
+                ) : item.status === "done" ? (
+                  <button
+                    className="btn-small"
+                    onClick={() =>
+                      run({ type: "agenda.activate", id: item.id })
+                    }
+                  >
+                    Return to
+                  </button>
+                ) : (
+                  <button
+                    className="btn-small btn-primary"
+                    onClick={() =>
+                      run({ type: "agenda.activate", id: item.id })
+                    }
+                  >
+                    Start
+                  </button>
+                )}
+                {isChair && (
+                  <button
+                    className="btn-small"
+                    onClick={() => setEditing(item.id)}
+                  >
+                    Edit
+                  </button>
+                )}
+              </span>
+            </div>
+          ),
+        )}
+      </div>
+      {isChair && <AddItem run={run} />}
+    </section>
+  );
+}
+
+function AddItem({ run }: { run: Run }) {
+  const [title, setTitle] = useState("");
+  const [kind, setKind] = useState<AgendaKind>("discussion");
+  const [mins, setMins] = useState("");
+  return (
+    <form
+      className="stack-v"
+      style={{ marginTop: "0.75rem", gap: "0.5rem" }}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (
+          await run({
+            type: "agenda.add",
+            title,
+            kind,
+            plannedMs: fromMinutes(mins),
+          })
+        ) {
+          setTitle("");
+          setMins("");
+        }
+      }}
+    >
+      <input
+        placeholder="Add an agenda item…"
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        maxLength={80}
+      />
+      {title.trim() && (
+        <div className="row" style={{ flexWrap: "nowrap" }}>
+          <select
+            value={kind}
+            onChange={(e) => setKind(e.target.value as AgendaKind)}
+          >
+            {KINDS.map((k) => (
+              <option key={k.value} value={k.value}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+          <input
+            inputMode="numeric"
+            placeholder="Minutes"
+            value={mins}
+            onChange={(e) => setMins(e.target.value)}
+            style={{ width: "7rem" }}
+          />
+          <button className="btn-primary">Add</button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+function ItemEditor({
+  item,
+  onSave,
+  onCancel,
+  onRemove,
+  onMove,
+  canMoveUp,
+  canMoveDown,
+}: {
+  item: AgendaItem;
+  onSave: (changes: Partial<AgendaItem>) => void;
+  onCancel: () => void;
+  onRemove: () => void;
+  onMove: (delta: number) => void;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+}) {
+  const [title, setTitle] = useState(item.title);
+  const [kind, setKind] = useState(item.kind);
+  const [notes, setNotes] = useState(item.notes);
+  const [planned, setPlanned] = useState(minutes(item.plannedMs));
+  const [limit, setLimit] = useState(
+    item.speakerLimitMs === null ? "" : String(item.speakerLimitMs / 1000),
+  );
+  const [debate, setDebate] = useState(item.debateMode);
+
+  return (
+    <form
+      className="stack-v"
+      style={{ padding: "0.75rem 0", borderBottom: "1px solid var(--border)" }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const seconds = Number(limit);
+        onSave({
+          title,
+          kind,
+          notes,
+          plannedMs: fromMinutes(planned),
+          speakerLimitMs:
+            limit.trim() === "" || !Number.isFinite(seconds)
+              ? null
+              : Math.round(seconds * 1000),
+          debateMode: debate,
+        });
+      }}
+    >
+      <label>
+        Title
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          maxLength={80}
+          required
+        />
+      </label>
+      <div className="row" style={{ flexWrap: "nowrap" }}>
+        <label style={{ flex: 1 }}>
+          Kind
+          <select
+            value={kind}
+            onChange={(e) => setKind(e.target.value as AgendaKind)}
+          >
+            {KINDS.map((k) => (
+              <option key={k.value} value={k.value}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label style={{ width: "6rem" }}>
+          Minutes
+          <input
+            inputMode="numeric"
+            value={planned}
+            onChange={(e) => setPlanned(e.target.value)}
+          />
+        </label>
+        <label style={{ width: "8rem" }} title="Blank uses the meeting default">
+          Speaker secs
+          <input
+            inputMode="numeric"
+            value={limit}
+            onChange={(e) => setLimit(e.target.value)}
+            placeholder="default"
+          />
+        </label>
+      </div>
+      <label>
+        Notes{" "}
+        <span className="faint small">
+          (shown on the display: motion text, presenter, links)
+        </span>
+        <textarea
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          maxLength={4000}
+        />
+      </label>
+      <label className="inline">
+        <input
+          type="checkbox"
+          checked={debate}
+          onChange={(e) => setDebate(e.target.checked)}
+        />
+        Debate: alternate speakers for and against
+      </label>
+      <div className="row">
+        <button className="btn-primary">Save</button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+        <span className="spacer" />
+        <button
+          type="button"
+          disabled={!canMoveUp}
+          onClick={() => onMove(-1)}
+          title="Move earlier"
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          disabled={!canMoveDown}
+          onClick={() => onMove(1)}
+          title="Move later"
+        >
+          ↓
+        </button>
+        {item.status === "pending" && (
+          <button type="button" className="btn-danger" onClick={onRemove}>
+            Remove
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------ timers
+
+const PRESETS = [1, 2, 3, 5, 10, 15];
+
+export function TimersPanel({
+  view,
+  conn,
+  run,
+}: {
+  view: MeetingView;
+  conn: Connection;
+  run: Run;
+}) {
+  const now = useNow(conn, 250);
+  const [label, setLabel] = useState("");
+  const [mins, setMins] = useState("5");
+  const current = view.agenda.find((i) => i.id === view.currentItemId);
+
+  return (
+    <section className="card">
+      <header>
+        <h2>Timers</h2>
+      </header>
+      {view.timers.length > 0 && (
+        <ul className="list">
+          {view.timers.map((t) => {
+            const spent = elapsed(t.clock, now);
+            const value = t.durationMs === null ? spent : t.durationMs - spent;
+            const running = t.clock.runningSince !== null;
+            return (
+              <li key={t.id}>
+                <span style={{ flex: 1 }}>
+                  <span className="person-name">{t.label}</span>
+                  <div
+                    className={`tabular ${value < 0 ? "error" : ""}`}
+                    style={{ fontSize: "1.3rem", fontWeight: 700 }}
+                  >
+                    {value < 0
+                      ? `+${formatDuration(-value)}`
+                      : formatDuration(value)}
+                  </div>
+                </span>
+                <button
+                  className="btn-small"
+                  onClick={() =>
+                    run({
+                      type: running ? "timer.pause" : "timer.start",
+                      id: t.id,
+                    })
+                  }
+                >
+                  {running ? "Pause" : "Start"}
+                </button>
+                <button
+                  className="btn-small"
+                  onClick={() => run({ type: "timer.reset", id: t.id })}
+                >
+                  Reset
+                </button>
+                <button
+                  className="btn-small btn-danger"
+                  onClick={() => run({ type: "timer.delete", id: t.id })}
+                >
+                  ✕
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <form
+        className="stack-v"
+        style={{ gap: "0.5rem", marginTop: "0.5rem" }}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const durationMs = fromMinutes(mins);
+          const fallback =
+            current?.kind === "presentation"
+              ? "Presentation"
+              : current?.kind === "breakout"
+                ? "Breakout"
+                : "Timer";
+          if (
+            await run({
+              type: "timer.create",
+              label: label.trim() || fallback,
+              durationMs,
+              itemId: current?.id ?? null,
+              start: true,
+            })
+          ) {
+            setLabel("");
+          }
+        }}
+      >
+        <div className="row" style={{ flexWrap: "nowrap" }}>
+          <input
+            placeholder="Label (optional)"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            maxLength={80}
+          />
+          <input
+            inputMode="numeric"
+            value={mins}
+            onChange={(e) => setMins(e.target.value)}
+            style={{ width: "5rem" }}
+            title="Minutes; blank for a stopwatch"
+          />
+          <button className="btn-primary">Start</button>
+        </div>
+        <div className="row" style={{ gap: "0.25rem" }}>
+          {PRESETS.map((m) => (
+            <button
+              key={m}
+              type="button"
+              className="btn-small"
+              onClick={() => setMins(String(m))}
+            >
+              {m}m
+            </button>
+          ))}
+          <button
+            type="button"
+            className="btn-small"
+            onClick={() => setMins("")}
+            title="Counts up"
+          >
+            Stopwatch
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+// ----------------------------------------------------------------- display
+
+const LAYOUTS: { value: DisplayLayout; label: string }[] = [
+  { value: "standard", label: "Floor" },
+  { value: "stack", label: "Stack" },
+  { value: "agenda", label: "Agenda" },
+  { value: "message", label: "Message" },
+];
+
+export function DisplayPanel({ view, run }: { view: MeetingView; run: Run }) {
+  const [message, setMessage] = useState(view.display.message);
+  return (
+    <section className="card stack-v">
+      <header style={{ marginBottom: 0 }}>
+        <h2 style={{ flex: 1 }}>Display</h2>
+        <a className="small" href="/display" target="_blank" rel="noreferrer">
+          Open
+        </a>
+      </header>
+      <div className="segmented">
+        {LAYOUTS.map((l) => (
+          <button
+            key={l.value}
+            aria-pressed={view.display.layout === l.value}
+            onClick={() =>
+              run({ type: "display.set", changes: { layout: l.value } })
+            }
+          >
+            {l.label}
+          </button>
+        ))}
+      </div>
+      <form
+        className="row"
+        style={{ flexWrap: "nowrap" }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          run({ type: "display.set", changes: { message } });
+        }}
+      >
+        <input
+          placeholder="Message or announcement"
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          maxLength={500}
+        />
+        <button>Show</button>
+        {view.display.message && (
+          <button
+            type="button"
+            onClick={() => {
+              setMessage("");
+              run({ type: "display.set", changes: { message: "" } });
+            }}
+          >
+            Clear
+          </button>
+        )}
+      </form>
+      <label className="inline">
+        <input
+          type="checkbox"
+          checked={view.display.showJoinCode}
+          onChange={(e) =>
+            run({
+              type: "display.set",
+              changes: { showJoinCode: e.target.checked },
+            })
+          }
+        />
+        Show the join QR code
+      </label>
+    </section>
+  );
+}
+
+// ------------------------------------------------------------ participants
+
+export function ParticipantsPanel({
+  view,
+  run,
+}: {
+  view: MeetingView;
+  run: Run;
+}) {
+  const people = view.officer!.participants;
+  const [filter, setFilter] = useState("");
+  const shown = people.filter((p) =>
+    p.name.toLowerCase().includes(filter.toLowerCase()),
+  );
+  const room = people.filter((p) => p.location === "room").length;
+  return (
+    <details className="card">
+      <summary>
+        Participants{" "}
+        <span className="faint small">
+          {people.length} · {room} in the room · {people.length - room} online
+        </span>
+      </summary>
+      <input
+        placeholder="Filter…"
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+        style={{ margin: "0.5rem 0" }}
+      />
+      <ul className="list">
+        {shown.map((p) => (
+          <li key={p.id}>
+            <span style={{ flex: 1 }}>
+              <Person person={p} />
+            </span>
+            <button
+              className="btn-small btn-danger"
+              onClick={() => {
+                if (confirmTwice(`Remove ${p.name}?`))
+                  run({ type: "participant.remove", id: p.id });
+              }}
+            >
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+// ---------------------------------------------------------------- settings
+
+export function SettingsPanel({ view, run }: { view: MeetingView; run: Run }) {
+  const config = view.meeting.config;
+  const [title, setTitle] = useState(view.meeting.title);
+  const [limit, setLimit] = useState(
+    config.speakerLimitMs === null ? "" : String(config.speakerLimitMs / 1000),
+  );
+  const [elmo, setElmo] = useState(
+    config.elmoThreshold === null ? "" : String(config.elmoThreshold),
+  );
+  const tiers = config.progressiveTiers;
+  const allTiers = Object.keys(PROGRESSIVE_TIER_LABELS) as ProgressiveTier[];
+  const unused = allTiers.filter((t) => !tiers.includes(t));
+  const setTiers = (progressiveTiers: ProgressiveTier[]) =>
+    run({ type: "meeting.configure", config: { progressiveTiers } });
+
+  return (
+    <details className="card">
+      <summary>Settings</summary>
+      <div className="stack-v" style={{ marginTop: "0.75rem" }}>
+        <form
+          className="row"
+          style={{ flexWrap: "nowrap" }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            run({ type: "meeting.rename", title });
+          }}
+        >
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            maxLength={80}
+            aria-label="Meeting title"
+          />
+          <button>Rename</button>
+        </form>
+        <form
+          className="row"
+          style={{ flexWrap: "nowrap" }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const n = Number(limit);
+            run({
+              type: "meeting.configure",
+              config: {
+                speakerLimitMs:
+                  limit.trim() === "" || !Number.isFinite(n)
+                    ? null
+                    : Math.round(n * 1000),
+              },
+            });
+          }}
+        >
+          <label style={{ flex: 1 }}>
+            Speaker time limit (seconds; blank for none)
+            <input
+              inputMode="numeric"
+              value={limit}
+              onChange={(e) => setLimit(e.target.value)}
+            />
+          </label>
+          <button style={{ alignSelf: "flex-end" }}>Set</button>
+        </form>
+        <form
+          className="row"
+          style={{ flexWrap: "nowrap" }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const n = Number(elmo);
+            run({
+              type: "meeting.configure",
+              config: {
+                elmoThreshold:
+                  elmo.trim() === "" || !Number.isInteger(n) || n < 1
+                    ? null
+                    : n,
+              },
+            });
+          }}
+        >
+          <label style={{ flex: 1 }}>
+            ELMO threshold (highlights on the display; blank for none)
+            <input
+              inputMode="numeric"
+              value={elmo}
+              onChange={(e) => setElmo(e.target.value)}
+            />
+          </label>
+          <button style={{ alignSelf: "flex-end" }}>Set</button>
+        </form>
+
+        <div>
+          <div style={{ fontWeight: 550, fontSize: "0.9rem" }}>
+            Progressive stack order
+          </div>
+          <p className="small faint" style={{ margin: "0.2rem 0 0.4rem" }}>
+            Points and questions always go first, then the chair's explicit
+            moves, then these rules in order, then whoever asked first.
+          </p>
+          <ol className="list tier-list">
+            {tiers.map((t, i) => (
+              <li key={t}>
+                <span className="pos">{i + 1}</span>
+                <span style={{ flex: 1 }}>
+                  {PROGRESSIVE_TIER_LABELS[t]}
+                  {t === "self_priority" && !config.selfPriorityEnabled && (
+                    <span className="badge badge-warn">off</span>
+                  )}
+                </span>
+                <button
+                  className="btn-small"
+                  disabled={i === 0}
+                  onClick={() => {
+                    const next = [...tiers];
+                    [next[i - 1], next[i]] = [next[i]!, next[i - 1]!];
+                    setTiers(next);
+                  }}
+                >
+                  ↑
+                </button>
+                <button
+                  className="btn-small btn-danger"
+                  onClick={() => setTiers(tiers.filter((x) => x !== t))}
+                >
+                  ✕
+                </button>
+              </li>
+            ))}
+            {tiers.length === 0 && (
+              <li className="faint">First come, first served.</li>
+            )}
+          </ol>
+          {unused.length > 0 && (
+            <div
+              className="row"
+              style={{ gap: "0.25rem", marginTop: "0.4rem" }}
+            >
+              {unused.map((t) => (
+                <button
+                  key={t}
+                  className="btn-small"
+                  onClick={() => setTiers([...tiers, t])}
+                >
+                  + {PROGRESSIVE_TIER_LABELS[t]}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <label className="inline">
+          <input
+            type="checkbox"
+            checked={config.selfPriorityEnabled}
+            onChange={(e) =>
+              run({
+                type: "meeting.configure",
+                config: { selfPriorityEnabled: e.target.checked },
+              })
+            }
+          />
+          <span>
+            Let members mark themselves as priority{" "}
+            <span className="small faint">
+              (kept in memory only, never displayed or saved)
+            </span>
+          </span>
+        </label>
+      </div>
+    </details>
+  );
+}
+
+// ----------------------------------------------------------------- meeting
+
+export function MeetingPanel({
+  view,
+  token,
+  showToast,
+}: {
+  view: MeetingView;
+  token: string;
+  showToast: (m: string) => void;
+}) {
+  const [title, setTitle] = useState("");
+  async function exportLog() {
+    const res = await fetch("/api/meetings/active/log", {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return showToast("Export failed.");
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `meeting-${view.meeting.id}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+  return (
+    <details className="card">
+      <summary>Meeting</summary>
+      <div className="stack-v" style={{ marginTop: "0.75rem" }}>
+        <button onClick={exportLog}>Download the full record (JSON)</button>
+        <form
+          className="stack-v"
+          style={{ gap: "0.5rem" }}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (
+              !confirmTwice(
+                "Start a new meeting? Members will need to join again.",
+              )
+            )
+              return;
+            try {
+              await api("/api/meetings", { body: { title }, token });
+              setTitle("");
+            } catch (err) {
+              showToast((err as Error).message);
+            }
+          }}
+        >
+          <label>
+            Start a new meeting
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="General meeting, November"
+              maxLength={80}
+              required
+            />
+          </label>
+          <button>Start new meeting</button>
+          <p className="small faint">
+            The current meeting's record is kept on this computer. Officer
+            devices stay paired.
+          </p>
+        </form>
+      </div>
+    </details>
+  );
+}

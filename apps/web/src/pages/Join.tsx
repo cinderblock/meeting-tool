@@ -1,0 +1,489 @@
+import { useState } from "react";
+import {
+  ENTRY_KIND_LABELS,
+  INTERRUPT_KINDS,
+  type EntryKind,
+  type JoinResponse,
+  type Location,
+  type MeetingView,
+  type Stance,
+} from "@meeting/core";
+import {
+  Person,
+  PhaseBadge,
+  ReasonBadges,
+  TimeBar,
+  useToast,
+} from "../components/bits.tsx";
+import { useConnection, useNow, type Connection } from "../lib/connection.ts";
+import { api, useToken } from "../lib/session.ts";
+
+/** The member's phone: join once, then get on the stack in one tap. */
+export function Join() {
+  const [token, setToken] = useToken("member");
+  const { conn, view, viewer, status, tokenRejected, revoked } =
+    useConnection(token);
+  const [toast, showToast] = useToast();
+
+  const joined = viewer?.kind === "member";
+  const needsJoin = !token || tokenRejected || revoked !== null;
+
+  return (
+    <main className="page">
+      {status !== "open" && <div className="banner">Reconnecting…</div>}
+      {needsJoin ? (
+        <JoinForm
+          title={view?.meeting.title}
+          notice={
+            revoked ??
+            (tokenRejected
+              ? "Your session has ended. Please join again."
+              : null)
+          }
+          onJoined={setToken}
+        />
+      ) : !joined || !view?.me ? (
+        <p className="empty">Connecting…</p>
+      ) : (
+        <Member
+          view={view}
+          conn={conn}
+          showToast={showToast}
+          onLeave={() => setToken(null)}
+        />
+      )}
+      {toast}
+    </main>
+  );
+}
+
+function JoinForm({
+  title,
+  notice,
+  onJoined,
+}: {
+  title: string | undefined;
+  notice: string | null;
+  onJoined: (token: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [pronouns, setPronouns] = useState("");
+  const [location, setLocation] = useState<Location>("room");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api<JoinResponse>("/api/join", {
+        body: { name, pronouns, location },
+      });
+      onJoined(res.token);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="stack-v" onSubmit={submit}>
+      <h1>{title ?? "Join the meeting"}</h1>
+      {notice && <p className="banner">{notice}</p>}
+      <p className="muted">
+        Your name is shown on the stack, on the screen in the room and on Zoom.
+      </p>
+      <label>
+        Name
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          autoComplete="name"
+          maxLength={80}
+          required
+          autoFocus
+        />
+      </label>
+      <label>
+        Pronouns <span className="faint small">(optional)</span>
+        <input
+          value={pronouns}
+          onChange={(e) => setPronouns(e.target.value)}
+          maxLength={40}
+          placeholder="she/her, they/them…"
+        />
+      </label>
+      <div className="stack-v" style={{ gap: "0.3rem" }}>
+        <span style={{ fontWeight: 550, fontSize: "0.9rem" }}>
+          Where are you?
+        </span>
+        <div className="segmented">
+          <button
+            type="button"
+            aria-pressed={location === "room"}
+            onClick={() => setLocation("room")}
+          >
+            In the room
+          </button>
+          <button
+            type="button"
+            aria-pressed={location === "remote"}
+            onClick={() => setLocation("remote")}
+          >
+            Online
+          </button>
+        </div>
+      </div>
+      {error && <p className="error">{error}</p>}
+      <button className="btn-primary btn-big" disabled={busy || !name.trim()}>
+        Join
+      </button>
+    </form>
+  );
+}
+
+function Member({
+  view,
+  conn,
+  showToast,
+  onLeave,
+}: {
+  view: MeetingView;
+  conn: Connection;
+  showToast: (m: string) => void;
+  onLeave: () => void;
+}) {
+  const now = useNow(conn, 500);
+  const [picking, setPicking] = useState(false);
+  const me = view.me!;
+  const item = view.agenda.find((i) => i.id === view.currentItemId) ?? null;
+  const floor = view.floor;
+  const speaking =
+    floor?.speaker?.person.id === me.person.id ? floor.speaker : null;
+  const myQueued =
+    floor?.queue
+      .map((q, i) => ({ q, position: i + 1 }))
+      .filter(({ q }) => q.person.id === me.person.id) ?? [];
+
+  const run = async (command: Parameters<Connection["send"]>[0]) => {
+    const result = await conn.send(command);
+    if (!result.ok) showToast(result.error);
+    return result.ok;
+  };
+
+  return (
+    <div className="stack-v">
+      <header className="page-header" style={{ marginBottom: 0 }}>
+        <div className="stack-v" style={{ gap: "0.2rem", flex: 1 }}>
+          <span className="small muted">{view.meeting.title}</span>
+          <h1>{item?.title ?? "Waiting to begin"}</h1>
+        </div>
+        <PhaseBadge phase={view.meeting.phase} />
+      </header>
+
+      {speaking ? (
+        <section className="card" style={{ borderColor: "var(--accent)" }}>
+          <h2 style={{ fontSize: "1.4rem" }}>You have the floor</h2>
+          <div
+            style={{ fontSize: "2rem", fontWeight: 750, marginTop: "0.4rem" }}
+          >
+            <TimeBar
+              clock={speaking.clock}
+              limitMs={speaking.limitMs}
+              now={now}
+            />
+          </div>
+          {speaking.paused && (
+            <span className="badge badge-warn">Paused by the facilitator</span>
+          )}
+        </section>
+      ) : myQueued.length > 0 ? (
+        myQueued.map(({ q, position }) => (
+          <section key={q.id} className="card row">
+            <div className="stack-v" style={{ gap: "0.2rem", flex: 1 }}>
+              <span style={{ fontSize: "1.5rem", fontWeight: 750 }}>
+                {position === 1 ? "You're next" : `You're #${position}`}
+              </span>
+              <span className="row" style={{ gap: "0.3rem" }}>
+                <span className="muted">{ENTRY_KIND_LABELS[q.kind]}</span>
+                <ReasonBadges entry={q} reason={q.reason} />
+              </span>
+            </div>
+            <button
+              className="btn-danger"
+              onClick={() => run({ type: "stack.withdraw", entryId: q.id })}
+            >
+              Withdraw
+            </button>
+          </section>
+        ))
+      ) : null}
+
+      {item ? (
+        picking ? (
+          <StackPicker
+            debate={item.debateMode}
+            canSpeak={
+              !speaking && !myQueued.some(({ q }) => q.kind === "speak")
+            }
+            selfPriorityEnabled={view.meeting.config.selfPriorityEnabled}
+            onCancel={() => setPicking(false)}
+            onPick={async (kind, stance, selfPriority) => {
+              if (
+                await run({ type: "stack.request", kind, stance, selfPriority })
+              )
+                setPicking(false);
+            }}
+          />
+        ) : (
+          <button
+            className="btn-primary btn-big"
+            disabled={!item.stackOpen}
+            onClick={() => setPicking(true)}
+          >
+            {!item.stackOpen
+              ? "The stack is closed"
+              : speaking || myQueued.some(({ q }) => q.kind === "speak")
+                ? "Raise a point or question"
+                : "Get on the stack"}
+          </button>
+        )
+      ) : (
+        <p className="empty">
+          The stack opens when the first agenda item starts.
+        </p>
+      )}
+
+      {item && (
+        <button
+          className={`btn-big ${me.elmoRaised ? "btn-on" : ""}`}
+          aria-pressed={me.elmoRaised}
+          onClick={() =>
+            run({ type: me.elmoRaised ? "elmo.lower" : "elmo.raise" })
+          }
+          title="Enough, Let's Move On"
+        >
+          {me.elmoRaised
+            ? "ELMO raised (tap to lower)"
+            : "ELMO: Enough, let's move on"}
+          {floor && floor.elmoCount > 0 && (
+            <span className="badge">{floor.elmoCount}</span>
+          )}
+        </button>
+      )}
+
+      {floor && (floor.speaker || floor.queue.length > 0) && (
+        <section className="card">
+          <h2>Stack</h2>
+          <ol className="list">
+            {floor.speaker && (
+              <li>
+                <span
+                  className="pos"
+                  style={{
+                    background: "var(--accent)",
+                    color: "var(--accent-ink)",
+                  }}
+                >
+                  ▶
+                </span>
+                <Person person={floor.speaker.person} />
+              </li>
+            )}
+            {floor.queue.map((q, i) => (
+              <li key={q.id}>
+                <span className="pos">{i + 1}</span>
+                <span style={{ flex: 1 }}>
+                  <Person person={q.person} />{" "}
+                  <ReasonBadges entry={q} reason={q.reason} />
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      <Profile view={view} run={run} onLeave={onLeave} />
+    </div>
+  );
+}
+
+function StackPicker({
+  debate,
+  canSpeak,
+  selfPriorityEnabled,
+  onPick,
+  onCancel,
+}: {
+  debate: boolean;
+  /** False once they're already waiting to speak (or speaking). */
+  canSpeak: boolean;
+  selfPriorityEnabled: boolean;
+  onPick: (
+    kind: EntryKind,
+    stance: Stance | null,
+    selfPriority: boolean,
+  ) => void;
+  onCancel: () => void;
+}) {
+  const [selfPriority, setSelfPriority] = useState(false);
+  return (
+    <section className="card stack-v">
+      <h2>What do you want to do?</h2>
+      {!canSpeak ? null : debate ? (
+        <div
+          className="row"
+          style={{ flexWrap: "nowrap", alignItems: "stretch" }}
+        >
+          <button
+            className="btn-primary btn-big"
+            onClick={() => onPick("speak", "for", selfPriority)}
+          >
+            Speak for
+          </button>
+          <button
+            className="btn-primary btn-big"
+            onClick={() => onPick("speak", "against", selfPriority)}
+          >
+            Speak against
+          </button>
+        </div>
+      ) : (
+        <button
+          className="btn-primary btn-big"
+          onClick={() => onPick("speak", null, selfPriority)}
+        >
+          Speak
+        </button>
+      )}
+      {canSpeak && selfPriorityEnabled && (
+        <label className="inline">
+          <input
+            type="checkbox"
+            checked={selfPriority}
+            onChange={(e) => setSelfPriority(e.target.checked)}
+          />
+          <span>
+            Progressive stack priority{" "}
+            <span className="faint small">(private: never shown or saved)</span>
+          </span>
+        </label>
+      )}
+      <div className="small muted">These go ahead of the speaking stack:</div>
+      {INTERRUPT_KINDS.map((kind) => (
+        <button key={kind} onClick={() => onPick(kind, null, false)}>
+          {ENTRY_KIND_LABELS[kind]}
+        </button>
+      ))}
+      <button className="btn-small" onClick={onCancel}>
+        Cancel
+      </button>
+    </section>
+  );
+}
+
+function Profile({
+  view,
+  run,
+  onLeave,
+}: {
+  view: MeetingView;
+  run: (c: Parameters<Connection["send"]>[0]) => Promise<boolean>;
+  onLeave: () => void;
+}) {
+  const me = view.me!;
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(me.person.name);
+  const [pronouns, setPronouns] = useState(me.person.pronouns);
+
+  if (!editing) {
+    return (
+      <footer
+        className="row small muted"
+        style={{ justifyContent: "space-between" }}
+      >
+        <span>
+          Joined as <Person person={me.person} />
+        </span>
+        <button className="btn-small" onClick={() => setEditing(true)}>
+          Edit
+        </button>
+      </footer>
+    );
+  }
+  return (
+    <form
+      className="card stack-v"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (
+          await run({
+            type: "participant.update",
+            id: me.person.id,
+            changes: { name, pronouns },
+          })
+        ) {
+          setEditing(false);
+        }
+      }}
+    >
+      <label>
+        Name
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={80}
+          required
+        />
+      </label>
+      <label>
+        Pronouns
+        <input
+          value={pronouns}
+          onChange={(e) => setPronouns(e.target.value)}
+          maxLength={40}
+        />
+      </label>
+      <div className="segmented">
+        <button
+          type="button"
+          aria-pressed={me.person.location === "room"}
+          onClick={() =>
+            run({
+              type: "participant.update",
+              id: me.person.id,
+              changes: { location: "room" },
+            })
+          }
+        >
+          In the room
+        </button>
+        <button
+          type="button"
+          aria-pressed={me.person.location === "remote"}
+          onClick={() =>
+            run({
+              type: "participant.update",
+              id: me.person.id,
+              changes: { location: "remote" },
+            })
+          }
+        >
+          Online
+        </button>
+      </div>
+      <div className="row">
+        <button className="btn-primary">Save</button>
+        <button type="button" onClick={() => setEditing(false)}>
+          Cancel
+        </button>
+        <span className="spacer" />
+        <button type="button" className="btn-danger" onClick={onLeave}>
+          Leave this device
+        </button>
+      </div>
+    </form>
+  );
+}

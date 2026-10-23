@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun --watch src/main.ts --data ../../data",
-    "start": "bun src/main.ts --data ../../data"
+    "dev": "cd ../.. && bun --watch apps/server/src/main.ts --data ./data",
+    "start": "cd ../.. && bun apps/server/src/main.ts --data ./data"
   },
   "dependencies": {
     "@meeting/core": "workspace:*",
