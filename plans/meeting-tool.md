@@ -1,8 +1,9 @@
 # Meeting tool — plan
 
-Started 2026-10-23 3:00 AM PDT (10:00Z). Status (2026-10-23 1:30 PM PDT, 20:30Z): **phases 1–2 built and verified in a browser.**
-The stack, agenda, timers, ELMO, the display and pairing all work. Next is phase 5
-(Tauri shell and tunnel) or phase 4 (voting); phase 4 is blocked on open questions 3–5.
+Started 2026-10-23 3:00 AM PDT (10:00Z). Status (2026-10-23 evening PDT): **phases 1–2
+done; yes/no voting, Slack results, HTTPS-only phone links, cloudflared management and
+layout-overflow checks built.** The Tauri shell itself waits on the user's answer to
+open question 8 (Bun or Rust backend).
 
 ## Goal
 
@@ -85,6 +86,16 @@ research note). The real options, and choosing between them is open question 1:
   No coordination with the NTC is planned. OpenSlides compatibility stays file-level
   (phase 6); see `research/openslides.md` → "Compatibility surface". Reasons: yearly
   upstream releases, and the weight of hosting OpenSlides locally.
+- **Voting v1 is approve/deny (yes / no / abstain); ranked choice comes later** (user,
+  2026-10-23).
+- **HTTPS only for phones** (user, 2026-10-23). Phones are never sent to a plain-HTTP
+  address. The plan for in-room traffic: local DNS override of the meeting hostname to a
+  Caddy proxy holding a real certificate via DNS-01, so in-room phones connect directly
+  but still get green HTTPS; online members come through cloudflared on the same name.
+- **The desktop app must download, install and manage cloudflared** (user, 2026-10-23).
+  Built in the server (`apps/server/src/tunnel.ts`) so the headless box gets it too; the
+  Tauri shell will show the host console that drives it.
+- **Detect text overflow automatically**, in tests and at runtime (user, 2026-10-23).
 - **Architecture as proposed** below (Bun/TS server, event log, one web app, Tauri as a
   shell later). The user said "let's get building" after reading it, with no objection.
 
@@ -228,6 +239,51 @@ from app votes and summed into the total, so the combined number is always expla
 - **No generic undo.** Each feature gets explicit inverse commands (re-queue, restore,
   reopen), which stay legible in the log.
 
+### Implementation decisions (voting, HTTPS, tunnel, layout)
+
+- **Votes** (`packages/core/src/vote.ts`): one open vote at a time, on a verbatim
+  question. Ballots are yes / no / abstain, one per eligible participant, changeable until
+  close. Thresholds (majority, two-thirds, unanimous) count against votes cast;
+  abstentions are recorded but count neither way; a vote with no yes/no ballots fails.
+  `vote.closed` carries the computed result, so replay can never change an announced
+  outcome.
+- **Eligibility**: `participant.credentialed` by an officer (the credentials desk), or
+  the meeting setting `voterEligibility: "anyone"` for informal meetings. Members can't
+  credential themselves. This is open question 3's option (b); a roster import can feed
+  the same flag later.
+- **Who sees what**: while open, everyone sees ballots-in / eligible; officers also see
+  the running tally, who hasn't voted, and every ballot. After close, everyone sees the
+  result; names are public only for a roll call. Officers can enter a ballot for someone
+  without a device (recorded with the officer device's name) and a room hand count, which
+  is added to the total and shown separately.
+- **No secret ballot yet.** `counted` mode hides names from everyone but officers, and the
+  log links voter to choice. A real secret ballot needs ballots stored apart from voters.
+- **Slack**: an incoming webhook URL set on the host console (only `hooks.slack.com`
+  accepted). Posted on every `vote.closed`: question, totals, threshold. Never names.
+- **HTTPS**: the server binds to loopback by default. Join and pairing links use the
+  fixed `--public-url` (must be `https://`) or the tunnel's address once connected;
+  without one there's no join QR, and only this computer's own browser can pair. Plain
+  HTTP from another device is redirected to the HTTPS address; a proxied request marked
+  `X-Forwarded-Proto: http` / `cf-visitor` http is redirected to HTTPS.
+  `--insecure-lan` restores LAN HTTP for development. The public address is pushed to
+  clients (`{t: "public"}`), because a quick tunnel's changes on every start.
+- **cloudflared** (`TunnelManager`): finds the newest managed copy in `data/bin/`, else
+  one on PATH. Downloads come from GitHub releases and are checked against the SHA-256
+  `digest` GitHub publishes per asset; nothing is installed without a digest. Versions
+  are kept under their own file names so an update never overwrites a running binary.
+  Quick tunnels (no account, random `trycloudflare.com` URL) and named tunnels (token +
+  hostname; routing configured in the Cloudflare account, never by us). The token is
+  passed in `TUNNEL_TOKEN`, not argv. The process is supervised with backoff, and the
+  mode persists, so a restart brings the tunnel back.
+- **Layout checks** (`apps/web/src/lib/layoutCheck.ts`): finds text clipped by
+  `overflow: hidden`, truncated by ellipsis or line clamp, spilling out of its own box, or
+  making the page scroll. Deliberate truncation is opted out with `data-overflow-ok`;
+  `data-fit-screen` marks pages (the display) where even scrollable boxes count. Every
+  client runs it throttled and reports to the server; the host console lists reports.
+  `bun run test:layout` runs it in headless Chrome over every page at projector, laptop
+  and phone sizes with stress data (80-character unbroken names, the 2000-character
+  maximum motion, 24 people on the stack, a full roll call).
+
 ### Build order (proposed)
 
 1. **Foundations**: the event log and reducer with tests, the server with WebSocket
@@ -311,10 +367,17 @@ from app votes and summed into the total, so the combined number is always expla
 - [~] Phase 3: display layouts. Floor, stack, agenda and message layouts exist. Still to
   do: test on a real projector, a layout for breakouts, and an overrun warning on the
   agenda layout.
-- [ ] **Next (proposed): phase 5, Tauri shell and tunnel.** It isn't blocked on anything,
-      and it's what makes this usable at a real meeting off the venue Wi-Fi.
-- [ ] Phase 4: credentialing and voting
-- [ ] Phase 5: Tauri shell and tunnel
+- [~] Phase 4: credentialing and voting. Done: yes/no/abstain votes, officer
+  credentialing, thresholds, roll call vs counted, ballots entered by officers, room hand
+  counts, Slack results. Still to do: roster import and verification (open question 3),
+  quorum (question 4), a motion stack (amendments, previous question), secret ballots,
+  ranked choice.
+- [~] Phase 5: Tauri shell and tunnel. Done in the server: cloudflared download with
+  digest check, quick and named tunnels, supervision, HTTPS-only links. Still to do: the
+  Tauri shell (waits on open question 8), monitor picking, headless-box packaging, a
+  real quick-tunnel run (not done: it publishes the app, so it's the user's call), the
+  Caddy/local-DNS path.
+- [x] Layout-overflow detection: live reports to the host console, `bun run test:layout`.
 - [ ] Phase 6: OpenSlides compatibility (CSV, then meeting JSON)
 - [ ] Phase 7: Zoom, breakouts, minutes, generic rule sets
 
@@ -339,6 +402,13 @@ from app votes and summed into the total, so the combined number is always expla
    tunnel? A sub-domain of the user's own domain while piloting? (Needs explicit
    approval when it comes up; not now.)
 
+8. **Bun or Rust for the backend?** Asked 2026-10-23. My recommendation: keep Bun/TS
+   (reasons in the reply of that date, and under Architecture above). If Rust, the
+   server moves into the Tauri process and the headless box runs a Tauri-less Rust
+   binary; the web clients keep TS types generated from Rust (ts-rs or specta).
+9. **First quick-tunnel run**: starting one publishes the app at a random public URL.
+   Fine to do from the host console whenever you want to try it.
+
 ## Things not to do
 
 - Don't commit member PII: no real rosters in fixtures, seeds or tests.
@@ -348,4 +418,7 @@ from app votes and summed into the total, so the combined number is always expla
 - Don't show individual votes on the display for anything except roll-call votes.
 - Don't build Tauri-only features. The headless box must be a full peer.
 - Don't promise live Zoom breakout control until it's been verified.
+- Don't send phones to plain-HTTP addresses, and don't bind to `0.0.0.0` by default.
+- Don't put the tunnel token in argv or any API response.
+- Don't post names to Slack, even for roll calls.
 - Don't fork OpenSlides. The NTC's own forks show how that goes (see the research note).

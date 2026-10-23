@@ -1,11 +1,11 @@
 # SVDSA meeting tool
 
 A tool for running deliberative meetings in a room and on Zoom at once: a shared
-display, the progressive stack, ELMO, agenda timing and timers. Motions and voting
-come next.
+display, the progressive stack, ELMO, agenda timing, timers, and yes/no votes with
+results posted to Slack.
 
-**Status:** phases 1–2 are working, so you can run a real meeting's speaking stack
-with it. There's no voting yet. The plan, decisions and open questions are in
+**Status:** the speaking stack, agenda, timers and yes/no votes work. Ranked choice,
+roster import and the desktop shell are still to come. The plan, decisions and open questions are in
 [`plans/meeting-tool.md`](plans/meeting-tool.md). Read it before starting a session.
 
 ---
@@ -20,11 +20,18 @@ bun run start        # builds the web app, then serves everything on :7790
 On first start the server prints a **recovery code once**. Put it in the chapter's
 password vault. Then, on the same computer:
 
-1. Open `http://localhost:7790/host` and scan the pairing QR code with the chair's
-   phone or laptop. That device becomes an officer device.
-2. Open `http://localhost:7790/display` on the big screen, or screen-share it to
+1. Open `http://localhost:7790/host`. Under **Public address**, download cloudflared
+   (checked against GitHub's published SHA-256) and start a tunnel: a _quick tunnel_
+   needs no account, a _named tunnel_ uses a token from the Cloudflare dashboard.
+   Phones are only ever sent to HTTPS, so there's no join code until this is on.
+2. Scan the pairing QR code with the chair's phone or laptop. That device becomes an
+   officer device. (Without HTTPS yet, "pair this browser" pairs the host itself.)
+3. Open `http://localhost:7790/display` on the big screen, or screen-share it to
    Zoom.
-3. Members scan the QR code on the display, or go to `/join`.
+4. Members scan the QR code on the display, or go to `/join`. Officers credential
+   voting members under **Participants** on the console.
+5. Optionally paste a Slack incoming-webhook URL on the host console; vote results
+   (question and totals, never names) are posted when a vote closes.
 
 | Path       | Who                           | What                                                                                   |
 | ---------- | ----------------------------- | -------------------------------------------------------------------------------------- |
@@ -34,18 +41,26 @@ password vault. Then, on the same computer:
 | `/host`    | The host computer only        | Pair devices, the recovery code, addresses                                             |
 | `/recover` | Anyone with the recovery code | Re-pair a chair device                                                                 |
 
-Server options: `--port` (default 7790), `--data` (default `./data`),
-`--public-url https://meeting.example.org` (the tunnel's address, used in join and
-pairing links).
+Server options:
+
+| Option                     | Default     | What                                                                               |
+| -------------------------- | ----------- | ---------------------------------------------------------------------------------- |
+| `--port`                   | 7790        |                                                                                    |
+| `--data`                   | `./data`    | Meetings, credentials, settings and the managed cloudflared                        |
+| `--host`                   | `127.0.0.1` | Loopback only: others arrive through cloudflared or a local HTTPS proxy            |
+| `--public-url https://...` | (tunnel's)  | A fixed HTTPS address, e.g. a local Caddy with a real certificate on the same name |
+| `--insecure-lan`           | off         | Development only: plain HTTP to the LAN, binds `0.0.0.0`                           |
 
 ### Development
 
 ```sh
 bun run dev          # server on :7790 with --watch, Vite on :7791 with live reload
-bun run check        # typecheck + format check + tests
+bun run check        # typecheck + format check + tests + layout tests
+bun run test:layout  # every page at projector, laptop and phone sizes, in headless Chrome
 ```
 
-Use `http://localhost:7791/...` while developing. Ports 7790/7791 stay clear of
+Use `http://localhost:7791/...` while developing. The layout tests need Chrome or
+Edge installed; screenshots of failures land in `apps/web/e2e/screenshots/`. Ports 7790/7791 stay clear of
 `../stack` (7788) and `../mgmt` (7789).
 
 ---
@@ -79,8 +94,14 @@ apps/web        React + Vite: display, member, chair and host pages
 - **Tokens live in `localStorage`.** They're sent in the `Authorization` header and the
   first WebSocket message, never in URLs or cookies. Only their SHA-256 hashes are
   stored.
+- **HTTPS only for phones.** Join and pairing links are always HTTPS; plain HTTP from
+  another device is redirected. The server listens on loopback by default.
 - **Member sessions are not voting credentials.** Anyone with the link can join the
-  stack. Verifying members for voting is a later phase.
+  stack; an officer credentials who may vote. There's no secret ballot yet: in a
+  _counted_ vote officers can see who voted how, and the log records it.
+- **`data/host.sqlite` is sensitive**: it holds the tunnel token and Slack webhook.
+- **Text that doesn't fit is reported.** Every screen checks itself for cropped or
+  overflowing text and reports it to the host console.
 - **Self-declared progressive-stack priority** (off by default) is held in server
   memory only, and is never logged or sent to any client.
 
