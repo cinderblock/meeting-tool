@@ -7,19 +7,33 @@ const { values } = parseArgs({
   options: {
     data: { type: "string", default: "./data" },
     port: { type: "string", default: process.env.MEETING_PORT ?? "7790" },
-    host: { type: "string", default: "0.0.0.0" },
+    host: { type: "string" },
     "public-url": { type: "string", default: process.env.MEETING_PUBLIC_URL },
+    "insecure-lan": { type: "boolean", default: false },
     web: { type: "string" },
   },
 });
+
+const publicUrl = values["public-url"]?.replace(/\/$/, "") ?? null;
+if (publicUrl && !publicUrl.startsWith("https://")) {
+  console.error(
+    "--public-url must be an https:// address: phones only get HTTPS.",
+  );
+  process.exit(2);
+}
+const insecureLan = values["insecure-lan"];
+// Loopback only by default: other devices arrive through cloudflared or a
+// local HTTPS proxy, both of which connect from this machine.
+const hostname = values.host ?? (insecureLan ? "0.0.0.0" : "127.0.0.1");
 
 const webDist = values.web ?? resolve(import.meta.dir, "../../web/dist");
 
 const app = startServer({
   dataDir: resolve(values.data),
   port: Number(values.port),
-  hostname: values.host,
-  publicUrl: values["public-url"]?.replace(/\/$/, "") ?? null,
+  hostname,
+  publicUrl,
+  insecureLan,
   webDist: (await Bun.file(resolve(webDist, "index.html")).exists())
     ? webDist
     : null,
@@ -46,7 +60,15 @@ console.log(`Meeting server on port ${app.port}`);
 console.log(
   `  Host console (this machine only): http://localhost:${app.port}/host`,
 );
-for (const url of lanUrls(app.port)) console.log(`  On the network: ${url}`);
+if (publicUrl) console.log(`  Public: ${publicUrl}`);
+if (insecureLan) {
+  for (const url of lanUrls(app.port))
+    console.log(`  On the network (plain HTTP, development only): ${url}`);
+} else if (!publicUrl) {
+  console.log(
+    "  Phones need an HTTPS address: start the tunnel on the host console.",
+  );
+}
 console.log(`  Data: ${resolve(values.data)}`);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

@@ -16,20 +16,42 @@ const PROXY_HEADERS = [
   "forwarded",
 ];
 
+export const isLoopback = (ip: string | undefined) =>
+  ip !== undefined && LOOPBACK.has(ip);
+
 /** True only for a browser running on the host machine itself. */
 export function isLocalRequest(req: Request, server: Server<unknown>): boolean {
-  const ip = server.requestIP(req)?.address;
-  if (!ip || !LOOPBACK.has(ip)) return false;
+  if (!isLoopback(server.requestIP(req)?.address)) return false;
   return !PROXY_HEADERS.some((h) => req.headers.has(h));
 }
 
-/** The client's address, for rate limiting. Trusts the tunnel's header only from loopback. */
+/**
+ * The client's address, for rate limiting. Proxy headers are trusted only
+ * from loopback, where cloudflared or a local reverse proxy (Caddy) connects
+ * from; the last `X-Forwarded-For` entry is the one the nearest proxy added.
+ */
 export function clientAddress(req: Request, server: Server<unknown>): string {
   const ip = server.requestIP(req)?.address ?? "unknown";
-  if (LOOPBACK.has(ip)) {
-    return req.headers.get("cf-connecting-ip") ?? ip;
-  }
-  return ip;
+  if (!isLoopback(ip)) return ip;
+  const forwarded = req.headers
+    .get("x-forwarded-for")
+    ?.split(",")
+    .at(-1)
+    ?.trim();
+  return req.headers.get("cf-connecting-ip") ?? (forwarded || ip);
+}
+
+/**
+ * The scheme the visitor used to reach the proxy in front of us, if a proxy
+ * says. `null` when there's no proxy.
+ */
+export function forwardedScheme(req: Request): "http" | "https" | null {
+  const proto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  if (proto === "http" || proto === "https") return proto;
+  const visitor = req.headers.get("cf-visitor");
+  if (visitor?.includes('"http"')) return "http";
+  if (visitor?.includes('"https"')) return "https";
+  return null;
 }
 
 /**

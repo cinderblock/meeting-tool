@@ -7,17 +7,38 @@ import type {
   PairResponse,
   PublicInfo,
   RecoverResponse,
+  SlackStatus,
 } from "@meeting/core";
 import { HostDb } from "./hostdb.ts";
 import { Hub, type SocketData } from "./hub.ts";
-import { clientAddress, isLocalRequest, lanUrls, RateLimiter } from "./net.ts";
+import {
+  clientAddress,
+  forwardedScheme,
+  isLocalRequest,
+  isLoopback,
+  lanUrls,
+  RateLimiter,
+} from "./net.ts";
+import { isSlackWebhook, postToSlack, voteResultMessage } from "./slack.ts";
+import { TunnelManager, type TunnelOptions } from "./tunnel.ts";
 
 export interface ServerOptions {
   dataDir: string;
   port: number;
   hostname: string;
-  /** The public base URL (the tunnel's), used in join and pairing links. */
+  /**
+   * A fixed public HTTPS base URL: a named tunnel's hostname, or a local HTTPS
+   * proxy on the same name. Takes precedence over the managed tunnel's address.
+   */
   publicUrl: string | null;
+  /**
+   * Development only: serve plain HTTP to other devices on the network and
+   * link phones to it. Off, phones only ever get an HTTPS address, and plain
+   * HTTP from another device is redirected there.
+   */
+  insecureLan?: boolean;
+  /** Tests: how the tunnel manager finds cloudflared and releases. */
+  tunnel?: Pick<TunnelOptions, "command" | "releasesApi" | "ignorePath">;
   /** Built web app to serve. `null` serves the API only (dev, tests). */
   webDist: string | null;
   /** Called once with the recovery code when it's first created. */
@@ -41,6 +62,19 @@ const RoleSchema = v.strictObject({
 });
 const TitleSchema = v.strictObject({
   title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
+});
+const TunnelStartSchema = v.strictObject({
+  mode: v.picklist(["quick", "named"]),
+});
+const TunnelNamedSchema = v.strictObject({
+  /** Omit to keep the stored token. */
+  token: v.optional(
+    v.pipe(v.string(), v.trim(), v.minLength(20), v.maxLength(4000)),
+  ),
+  hostname: v.pipe(v.string(), v.trim(), v.maxLength(253)),
+});
+const SlackSchema = v.strictObject({
+  webhookUrl: v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(500))),
 });
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -74,7 +108,66 @@ async function body<T>(
 export function startServer(options: ServerOptions) {
   mkdirSync(join(options.dataDir, "meetings"), { recursive: true });
   const host = new HostDb(join(options.dataDir, "host.sqlite"));
-  const hub = new Hub(host, join(options.dataDir, "meetings"));
+  let port = options.port;
+
+  /** The HTTPS address: fixed, or the tunnel's once it's connected. */
+  const httpsBase = () => options.publicUrl ?? tunnel.publicUrl;
+  /** Where phones are sent. Never plain HTTP unless `insecureLan`. */
+  const phoneBase = () =>
+    httpsBase() ?? (options.insecureLan ? (lanUrls(port)[0] ?? null) : null);
+  const publicInfo = (): PublicInfo => {
+    const base = phoneBase();
+    return {
+      meetingTitle: hub.state.title,
+      joinUrl: base ? `${base}/join` : null,
+    };
+  };
+
+  let slackLast: SlackStatus["last"] = null;
+  const slack = async (what: string, payload: unknown) => {
+    const url = host.getSetting("slack.webhook");
+    if (!url) return;
+    const result = await postToSlack(url, payload);
+    slackLast = {
+      at: Date.now(),
+      ok: result.ok,
+      error: result.ok ? null : result.error,
+      what,
+    };
+    if (!result.ok) console.warn(`Slack: ${result.error}`);
+  };
+
+  const hub = new Hub(host, join(options.dataDir, "meetings"), {
+    publicInfo,
+    onEvents(events, state) {
+      for (const e of events) {
+        const vote = e.type === "vote.closed" ? state.votes[e.voteId] : null;
+        if (vote)
+          void slack(
+            `Result: ${vote.question.slice(0, 80)}`,
+            voteResultMessage(state.title, vote),
+          );
+      }
+    },
+  });
+
+  let lastJoinUrl: string | null = null;
+  const tunnel: TunnelManager = new TunnelManager({
+    binDir: join(options.dataDir, "bin"),
+    port: () => port,
+    settings: {
+      get: (k) => host.getSetting(k),
+      set: (k, value) => host.setSetting(k, value),
+    },
+    onChange() {
+      const joinUrl = publicInfo().joinUrl;
+      if (joinUrl !== lastJoinUrl) {
+        lastJoinUrl = joinUrl;
+        hub.broadcastPublic();
+      }
+    },
+    ...options.tunnel,
+  });
 
   // Held in memory until someone acknowledges it on the host screen.
   let pendingRecovery = host.ensureRecoveryCode();
@@ -88,9 +181,6 @@ export function startServer(options: ServerOptions) {
   // Global, not per address: recovery is rare, and a distributed guesser is the threat.
   const recoverLimit = new RateLimiter(5, 60_000);
 
-  let port = options.port;
-  const baseUrl = () =>
-    options.publicUrl ?? lanUrls(port)[0] ?? `http://localhost:${port}`;
   const webRoot = options.webDist ? resolve(options.webDist) : null;
 
   const officer = (req: Request) => {
@@ -116,6 +206,25 @@ export function startServer(options: ServerOptions) {
     const local = isLocalRequest(req, server);
     const ip = clientAddress(req, server);
 
+    // HTTPS only for every device but this one. A request straight from the
+    // network (not through the tunnel or a local proxy) goes to the HTTPS
+    // address; one that reached a proxy over plain HTTP is sent back as HTTPS.
+    if (!isLoopback(server.requestIP(req)?.address) && !options.insecureLan) {
+      const base = httpsBase();
+      if (base && method === "GET" && path !== "/ws")
+        return Response.redirect(`${base}${path}${url.search}`, 308);
+      return fail("Use the meeting's HTTPS address.", 403);
+    }
+    if (forwardedScheme(req) === "http") {
+      const hostHeader = req.headers.get("host");
+      if (hostHeader && method === "GET")
+        return Response.redirect(
+          `https://${hostHeader}${path}${url.search}`,
+          308,
+        );
+      return fail("Use HTTPS.", 403);
+    }
+
     if (path === "/ws") {
       const ok = server.upgrade(req, {
         data: { viewer: null, lastView: null },
@@ -124,10 +233,7 @@ export function startServer(options: ServerOptions) {
     }
 
     if (path === "/api/public" && method === "GET") {
-      return json({
-        meetingTitle: hub.state.title,
-        joinUrl: `${baseUrl()}/join`,
-      } satisfies PublicInfo);
+      return json(publicInfo());
     }
 
     if (path === "/api/join" && method === "POST") {
@@ -224,6 +330,67 @@ export function startServer(options: ServerOptions) {
         pendingRecovery = host.rotateRecoveryCode();
         return json({ recoveryCode: pendingRecovery });
       }
+      if (path === "/api/host/tunnel/install" && method === "POST") {
+        try {
+          await tunnel.install();
+        } catch (err) {
+          return fail((err as Error).message, 502);
+        }
+        return json(hostInfo(null));
+      }
+      if (path === "/api/host/tunnel/check" && method === "POST") {
+        try {
+          await tunnel.checkLatest();
+        } catch (err) {
+          return fail((err as Error).message, 502);
+        }
+        return json(hostInfo(null));
+      }
+      if (path === "/api/host/tunnel/start" && method === "POST") {
+        const { mode } = await body(req, TunnelStartSchema);
+        try {
+          tunnel.start(mode);
+        } catch (err) {
+          return fail((err as Error).message, 409);
+        }
+        return json(hostInfo(null));
+      }
+      if (path === "/api/host/tunnel/stop" && method === "POST") {
+        tunnel.stop();
+        return json(hostInfo(null));
+      }
+      if (path === "/api/host/tunnel/named" && method === "POST") {
+        const { token, hostname } = await body(req, TunnelNamedSchema);
+        try {
+          tunnel.configureNamed(token ?? null, hostname);
+        } catch (err) {
+          return fail((err as Error).message, 400);
+        }
+        return json(hostInfo(null));
+      }
+      if (path === "/api/host/slack" && method === "POST") {
+        const { webhookUrl } = await body(req, SlackSchema);
+        if (webhookUrl && !isSlackWebhook(webhookUrl))
+          return fail(
+            "That isn't a Slack incoming-webhook URL (https://hooks.slack.com/services/...).",
+            400,
+          );
+        host.setSetting("slack.webhook", webhookUrl || null);
+        slackLast = null;
+        return json(hostInfo(null));
+      }
+      if (path === "/api/host/slack/test" && method === "POST") {
+        if (!host.getSetting("slack.webhook"))
+          return fail("Add a webhook first.", 409);
+        await slack("Test message", {
+          text: `Test from the meeting tool for "${hub.state.title}". Vote results will be posted here.`,
+        });
+        return json(hostInfo(null));
+      }
+      if (path === "/api/host/layout/clear" && method === "POST") {
+        hub.layout.clear();
+        return json(hostInfo(null));
+      }
       const revoke = path.match(/^\/api\/host\/devices\/([a-z0-9]+)\/revoke$/);
       if (revoke && method === "POST") {
         if (!host.revokeDevice(revoke[1]!, Date.now()))
@@ -240,11 +407,27 @@ export function startServer(options: ServerOptions) {
   function hostInfo(
     pairing: { code: string; expiresAt: number } | null,
   ): HostInfo {
+    const base = phoneBase();
     return {
-      pairingUrl: pairing ? `${baseUrl()}/pair#code=${pairing.code}` : "",
+      pairingUrl: pairing && base ? `${base}/pair#code=${pairing.code}` : "",
+      localPairingUrl: pairing
+        ? `http://localhost:${port}/pair#code=${pairing.code}`
+        : "",
       pairingExpiresAt: pairing?.expiresAt ?? 0,
-      joinUrl: `${baseUrl()}/join`,
+      joinUrl: publicInfo().joinUrl,
+      publicSource: options.publicUrl
+        ? "fixed"
+        : tunnel.publicUrl
+          ? "tunnel"
+          : "none",
       lanUrls: lanUrls(port),
+      insecureLan: Boolean(options.insecureLan),
+      tunnel: tunnel.status(),
+      slack: {
+        configured: Boolean(host.getSetting("slack.webhook")),
+        last: slackLast,
+      },
+      layout: hub.layout.list(),
       recoveryCode: pendingRecovery,
       devices: host.listDevices(),
       meetings: host
@@ -297,15 +480,22 @@ export function startServer(options: ServerOptions) {
     },
   });
   port = server.port ?? options.port;
+  const ready = tunnel.init().catch((err) => {
+    console.error("cloudflared:", err);
+  });
 
   return {
     server,
     hub,
     host,
+    tunnel,
+    /** Resolves once cloudflared has been looked for (and restarted, if it was on). */
+    ready,
     get port() {
       return port;
     },
     stop() {
+      tunnel.shutdown();
       hub.close();
       server.stop(true);
       host.close();

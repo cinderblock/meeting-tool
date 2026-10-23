@@ -105,7 +105,11 @@ export class HostDb {
     );
   }
 
-  setSetting(key: string, value: string) {
+  setSetting(key: string, value: string | null) {
+    if (value === null) {
+      this.db.query("DELETE FROM setting WHERE key = ?").run(key);
+      return;
+    }
     this.db
       .query(
         "INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",

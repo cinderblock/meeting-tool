@@ -9,10 +9,12 @@ import {
   type Id,
   type MeetingEvent,
   type MeetingState,
+  type PublicInfo,
   type ServerMessage,
   type Viewer,
 } from "@meeting/core";
 import type { HostDb } from "./hostdb.ts";
+import { LayoutReports } from "./layoutReports.ts";
 import { MeetingStore } from "./meetingStore.ts";
 import { newId } from "./tokens.ts";
 
@@ -24,6 +26,14 @@ export interface SocketData {
 
 type Socket = ServerWebSocket<SocketData>;
 
+export interface HubOptions {
+  now?: () => number;
+  /** Where members join, sent to every client. */
+  publicInfo?: () => PublicInfo;
+  /** Called after events are recorded, with the state they produced. */
+  onEvents?: (events: MeetingEvent[], state: MeetingState) => void;
+}
+
 /**
  * Owns the active meeting: applies commands, keeps every connected client's
  * view current, and holds the in-memory-only data (`selfPriority`).
@@ -33,12 +43,15 @@ export class Hub {
   private readonly sockets = new Set<Socket>();
   private selfPriority = new Set<Id>();
   private broadcastQueued = false;
+  private readonly now: () => number;
+  readonly layout = new LayoutReports();
 
   constructor(
     private readonly host: HostDb,
     private readonly meetingsDir: string,
-    private readonly now: () => number = Date.now,
+    private readonly options: HubOptions = {},
   ) {
+    this.now = options.now ?? Date.now;
     const active = host.activeMeetingId;
     this.store = active
       ? MeetingStore.open(this.meetingPath(active))
@@ -128,6 +141,7 @@ export class Hub {
       if (e.type === "participant.removed") this.removeMember(e.id, e.at);
     }
     this.scheduleBroadcast();
+    this.options.onEvents?.(decision.events, this.store.state);
     return decision;
   }
 
@@ -165,6 +179,15 @@ export class Hub {
 
   closed(ws: Socket) {
     this.sockets.delete(ws);
+    this.layout.forget(ws);
+  }
+
+  /** Tells every client the current public address (it changes with a quick tunnel). */
+  broadcastPublic() {
+    const info = this.options.publicInfo?.();
+    if (!info) return;
+    const msg = JSON.stringify({ t: "public", info } satisfies ServerMessage);
+    for (const ws of this.sockets) if (ws.data.viewer) ws.send(msg);
   }
 
   message(ws: Socket, raw: string | Buffer) {
@@ -185,7 +208,13 @@ export class Hub {
         tokenRejected: rejected,
         now: this.now(),
       });
+      const info = this.options.publicInfo?.();
+      if (info) this.send(ws, { t: "public", info });
       this.sendView(ws);
+      return;
+    }
+    if (msg.t === "layout") {
+      this.layout.report(ws, msg, this.now());
       return;
     }
     if (msg.t === "cmd") {
