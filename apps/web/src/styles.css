@@ -470,3 +470,151 @@ label.inline input {
   font-size: 0.85em;
   font-weight: 450;
 }
+
+/* ------------------------------------------------------------------ votes */
+
+.vote-card {
+  border: 2px solid var(--info);
+}
+
+.vote-question {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 650;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vote-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.vote-buttons .choice-abstain {
+  grid-column: 1 / -1;
+  min-height: 2.75rem;
+}
+
+.vote-buttons button.chosen.choice-yes {
+  background: var(--good);
+  border-color: var(--good);
+  color: #fff;
+}
+
+.vote-buttons button.chosen.choice-no {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: #fff;
+}
+
+.vote-buttons button.chosen.choice-abstain {
+  background: var(--ink-2);
+  border-color: var(--ink-2);
+  color: var(--bg);
+}
+
+.vote-result {
+  display: inline-block;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 0.15em 0.6em;
+  border-radius: 0.35em;
+  color: #fff;
+}
+
+.vote-result.passed {
+  background: var(--good);
+}
+
+.vote-result.failed {
+  background: var(--bad);
+}
+
+.tally {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.4em 0.7em;
+  align-items: center;
+}
+
+.tally-row {
+  display: contents;
+}
+
+.tally-label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tally-bar {
+  height: 0.8em;
+  background: var(--surface-2);
+  border-radius: 0.4em;
+  overflow: hidden;
+}
+
+.tally-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink-3);
+}
+
+.tally-yes .tally-bar > span {
+  background: var(--good);
+}
+
+.tally-no .tally-bar > span {
+  background: var(--bad);
+}
+
+.tally-n {
+  font-weight: 750;
+  min-width: 2ch;
+  text-align: right;
+}
+
+.badge.choice-yes {
+  background: color-mix(in srgb, var(--good) 18%, transparent);
+  color: var(--good);
+}
+
+.badge.choice-no {
+  background: color-mix(in srgb, var(--bad) 18%, transparent);
+  color: var(--bad);
+}
+
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------------- host */
+
+.host-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 760px) {
+  .host-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.log {
+  font-size: 0.75rem;
+  max-height: 14rem;
+  overflow: auto;
+  background: var(--surface-2);
+  padding: 0.5rem;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

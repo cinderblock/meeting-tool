@@ -7,7 +7,14 @@ import {
   type Location,
   type MeetingView,
   type Stance,
+  VOTE_CHOICES,
 } from "@meeting/core";
+import {
+  CHOICE_LABELS,
+  ResultBadge,
+  ruleText,
+  TallyBars,
+} from "../components/vote.tsx";
 import {
   Person,
   PhaseBadge,
@@ -16,6 +23,7 @@ import {
   useToast,
 } from "../components/bits.tsx";
 import { useConnection, useNow, type Connection } from "../lib/connection.ts";
+import { useLayoutWatch } from "../lib/layout.ts";
 import { api, useToken } from "../lib/session.ts";
 
 /** The member's phone: join once, then get on the stack in one tap. */
@@ -24,6 +32,7 @@ export function Join() {
   const { conn, view, viewer, status, tokenRejected, revoked } =
     useConnection(token);
   const [toast, showToast] = useToast();
+  useLayoutWatch(conn, "join");
 
   const joined = viewer?.kind === "member";
   const needsJoin = !token || tokenRejected || revoked !== null;
@@ -183,6 +192,8 @@ function Member({
         <PhaseBadge phase={view.meeting.phase} />
       </header>
 
+      <MemberVote view={view} run={run} />
+
       {speaking ? (
         <section className="card" style={{ borderColor: "var(--accent)" }}>
           <h2 style={{ fontSize: "1.4rem" }}>You have the floor</h2>
@@ -307,6 +318,83 @@ function Member({
 
       <Profile view={view} run={run} onLeave={onLeave} />
     </div>
+  );
+}
+
+/**
+ * The ballot. Big, unmissable buttons while a vote is open, the member's
+ * current choice clearly marked, and changeable until the chair closes it.
+ */
+function MemberVote({
+  view,
+  run,
+}: {
+  view: MeetingView;
+  run: (c: Parameters<Connection["send"]>[0]) => Promise<boolean>;
+}) {
+  const vote = view.vote;
+  const me = view.me!;
+  if (!vote) return null;
+  if (vote.status !== "open") {
+    const result = vote.result;
+    return (
+      <section className="card stack-v">
+        <header style={{ marginBottom: 0 }}>
+          <h2 style={{ flex: 1 }}>Vote result</h2>
+          {result && <ResultBadge passed={result.passed} />}
+        </header>
+        <p className="vote-question">{vote.question}</p>
+        {result && <TallyBars tally={result.total} />}
+        {me.ballot && (
+          <span className="small muted">
+            You voted {CHOICE_LABELS[me.ballot].toLowerCase()}.
+          </span>
+        )}
+      </section>
+    );
+  }
+  return (
+    <section className="card stack-v vote-card" aria-live="polite">
+      <header style={{ marginBottom: 0 }}>
+        <h2 style={{ flex: 1 }}>Vote now</h2>
+        <span className="small muted tabular">
+          {vote.cast} of {vote.eligible} voted
+        </span>
+      </header>
+      <p className="vote-question">{vote.question}</p>
+      <span className="small muted">{ruleText(vote)}</span>
+      {me.canVote ? (
+        <>
+          <div className="vote-buttons">
+            {VOTE_CHOICES.map((c) => (
+              <button
+                key={c}
+                className={`btn-big choice-${c} ${me.ballot === c ? "chosen" : ""}`}
+                aria-pressed={me.ballot === c}
+                onClick={() =>
+                  run({ type: "vote.cast", voteId: vote.id, choice: c })
+                }
+              >
+                {me.ballot === c && "✓ "}
+                {CHOICE_LABELS[c]}
+              </button>
+            ))}
+          </div>
+          <span className="small muted">
+            {me.ballot
+              ? `Recorded: ${CHOICE_LABELS[me.ballot]}. You can change it until the vote closes.`
+              : vote.mode === "roll_call"
+                ? "Roll call: everyone will see how you voted."
+                : "Only officers can see how you voted."}
+          </span>
+        </>
+      ) : (
+        <p className="banner" style={{ margin: 0 }}>
+          You aren't credentialed to vote in this meeting. If you're a member,
+          check in with the credentials desk (or the chat, if you're online).
+        </p>
+      )}
+    </section>
   );
 }
 

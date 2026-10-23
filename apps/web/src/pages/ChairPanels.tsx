@@ -583,30 +583,67 @@ export function ParticipantsPanel({
 }) {
   const people = view.officer!.participants;
   const [filter, setFilter] = useState("");
-  const shown = people.filter((p) =>
-    p.name.toLowerCase().includes(filter.toLowerCase()),
+  const [onlyUncredentialed, setOnlyUncredentialed] = useState(false);
+  const shown = people.filter(
+    (p) =>
+      p.name.toLowerCase().includes(filter.toLowerCase()) &&
+      (!onlyUncredentialed || !p.voting),
   );
   const room = people.filter((p) => p.location === "room").length;
+  const voting = people.filter((p) => p.voting).length;
+  const anyone = view.meeting.config.voterEligibility === "anyone";
   return (
     <details className="card">
       <summary>
         Participants{" "}
         <span className="faint small">
-          {people.length} · {room} in the room · {people.length - room} online
+          {people.length} · {room} in the room · {people.length - room} online ·{" "}
+          {anyone ? "anyone may vote" : `${voting} voting`}
         </span>
       </summary>
-      <input
-        placeholder="Filter…"
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-        style={{ margin: "0.5rem 0" }}
-      />
+      <div className="row" style={{ margin: "0.5rem 0", flexWrap: "nowrap" }}>
+        <input
+          placeholder="Filter…"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        {!anyone && (
+          <label className="inline small" style={{ whiteSpace: "nowrap" }}>
+            <input
+              type="checkbox"
+              checked={onlyUncredentialed}
+              onChange={(e) => setOnlyUncredentialed(e.target.checked)}
+            />
+            Not voting
+          </label>
+        )}
+      </div>
       <ul className="list">
         {shown.map((p) => (
           <li key={p.id}>
-            <span style={{ flex: 1 }}>
+            <span style={{ flex: 1, minWidth: 0 }}>
               <Person person={p} />
             </span>
+            {!anyone && (
+              <button
+                className={`btn-small ${p.voting ? "btn-on" : ""}`}
+                aria-pressed={p.voting}
+                title={
+                  p.voting
+                    ? "Credentialed to vote. Click to revoke."
+                    : "Not credentialed. Click once you've checked membership."
+                }
+                onClick={() =>
+                  run({
+                    type: "participant.credential",
+                    id: p.id,
+                    voting: !p.voting,
+                  })
+                }
+              >
+                {p.voting ? "Voting" : "Credential"}
+              </button>
+            )}
             <button
               className="btn-small btn-danger"
               onClick={() => {
@@ -773,6 +810,27 @@ export function SettingsPanel({ view, run }: { view: MeetingView; run: Run }) {
             </div>
           )}
         </div>
+        <label>
+          Who can vote
+          <select
+            value={config.voterEligibility}
+            onChange={(e) =>
+              run({
+                type: "meeting.configure",
+                config: {
+                  voterEligibility: e.target.value as "credentialed" | "anyone",
+                },
+              })
+            }
+          >
+            <option value="credentialed">
+              Credentialed members only (checked by an officer)
+            </option>
+            <option value="anyone">
+              Anyone who joined (informal meetings, testing)
+            </option>
+          </select>
+        </label>
         <label className="inline">
           <input
             type="checkbox"

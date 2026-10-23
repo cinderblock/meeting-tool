@@ -18,6 +18,7 @@ import {
   type Run,
 } from "../components/bits.tsx";
 import { useConnection, useNow, type Connection } from "../lib/connection.ts";
+import { useLayoutWatch } from "../lib/layout.ts";
 import { useToken } from "../lib/session.ts";
 import {
   AgendaPanel,
@@ -27,6 +28,7 @@ import {
   SettingsPanel,
   TimersPanel,
 } from "./ChairPanels.tsx";
+import { VoteHistory, VotePanel } from "./VotePanel.tsx";
 
 /** The officers' console: runs the agenda, the floor, timers and the display. */
 export function Chair() {
@@ -34,6 +36,7 @@ export function Chair() {
   const { conn, view, viewer, status, tokenRejected, revoked } =
     useConnection(token);
   const [toast, showToast] = useToast();
+  useLayoutWatch(conn, "chair");
 
   if (!token || tokenRejected || revoked) {
     return (
@@ -86,12 +89,14 @@ export function Chair() {
           <AgendaPanel view={view} conn={conn} run={run} isChair={isChair} />
         </div>
         <div className="chair-col chair-floor">
+          <VotePanel view={view} run={run} />
           <FloorPanel view={view} conn={conn} run={run} />
         </div>
         <div className="chair-col">
           <TimersPanel view={view} conn={conn} run={run} />
           <DisplayPanel view={view} run={run} />
           <ParticipantsPanel view={view} run={run} />
+          <VoteHistory view={view} run={run} />
           {isChair && <SettingsPanel view={view} run={run} />}
           {isChair && (
             <MeetingPanel view={view} token={token} showToast={showToast} />

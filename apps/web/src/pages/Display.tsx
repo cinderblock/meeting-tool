@@ -1,5 +1,5 @@
 import "./display.css";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ENTRY_KIND_LABELS,
   elapsed,
@@ -7,10 +7,18 @@ import {
   type DisplayLayout,
   type MeetingView,
   type PublicInfo,
+  type VoteView,
+  VOTE_CHOICES,
 } from "@meeting/core";
 import { Person, PhaseBadge, Qr, ReasonBadges } from "../components/bits.tsx";
+import {
+  CHOICE_LABELS,
+  ResultBadge,
+  ruleText,
+  TallyBars,
+} from "../components/vote.tsx";
 import { useConnection, useNow } from "../lib/connection.ts";
-import { api } from "../lib/session.ts";
+import { useLayoutWatch } from "../lib/layout.ts";
 
 const LAYOUTS: DisplayLayout[] = ["standard", "stack", "agenda", "message"];
 
@@ -30,34 +38,35 @@ export function Display() {
       document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  const { conn, view, status } = useConnection(null);
+  const { conn, view, status, info } = useConnection(null);
   const now = useNow(conn, 250);
-  const [info, setInfo] = useState<PublicInfo | null>(null);
-  useEffect(() => {
-    api<PublicInfo>("/api/public").then(setInfo, () => {});
-  }, [view?.meeting.id]);
+  const layout =
+    pinned && LAYOUTS.includes(pinned)
+      ? pinned
+      : (view?.display.layout ?? "standard");
+  // A vote takes over every layout: what's being voted on matters most.
+  // Only a screen pinned to a layout (`?layout=`) keeps showing it.
+  const showingVote = Boolean(view?.vote && !pinned);
+  useLayoutWatch(conn, `display/${showingVote ? "vote" : layout}`);
 
   if (!view) {
     return <div className="display d-message">Connecting…</div>;
   }
-  const layout =
-    pinned && LAYOUTS.includes(pinned) ? pinned : view.display.layout;
-
   return (
-    <div className="display">
+    <div className="display" data-fit-screen>
       {status !== "open" && <div className="d-offline">Reconnecting…</div>}
       <TopBar view={view} now={now} />
-      {layout === "message" ? (
-        <div className="d-message">
-          {view.display.message || view.meeting.title}
-        </div>
+      {showingVote ? (
+        <VoteLayout vote={view.vote!} />
+      ) : layout === "message" ? (
+        <MessageLayout text={view.display.message || view.meeting.title} />
       ) : layout === "agenda" ? (
         <AgendaLayout view={view} now={now} />
       ) : (
         <FloorLayout view={view} now={now} stackFocus={layout === "stack"} />
       )}
       <div>
-        {layout !== "message" && view.display.message && (
+        {(layout !== "message" || showingVote) && view.display.message && (
           <div className="d-banner">{view.display.message}</div>
         )}
         <BottomBar view={view} now={now} info={info} />
@@ -69,7 +78,9 @@ export function Display() {
 function TopBar({ view, now }: { view: MeetingView; now: number }) {
   return (
     <header className="d-top">
-      <div className="d-title">{view.meeting.title}</div>
+      <div className="d-title" data-overflow-ok>
+        {view.meeting.title}
+      </div>
       <PhaseBadge phase={view.meeting.phase} />
       <div className="spacer" />
       {view.meeting.startedAt !== null && (
@@ -100,7 +111,11 @@ function FloorLayout({
   const floor = view.floor;
   const speaker = floor?.speaker ?? null;
   const queue = floor?.queue ?? [];
-  const maxRows = stackFocus ? 12 : 8;
+  const listRef = useRef<HTMLOListElement>(null);
+  const speakerRef = useShrinkToFit<HTMLElement>(
+    `${speaker?.id}|${speaker?.person.name}|${speaker?.person.pronouns}|${speaker?.paused}`,
+  );
+  const shown = useFitCount(listRef, queue);
 
   let timeClass = "";
   let timeText = "";
@@ -134,15 +149,19 @@ function FloorLayout({
               </span>
             )}
           </div>
-          <div className="d-item-title">
+          <div
+            className={`d-item-title ${lengthClass(item?.title ?? "", 50, 90)}`}
+          >
             {item?.title ?? "Waiting to begin"}
           </div>
           {item?.notes && !stackFocus && (
-            <div className="d-notes">{item.notes}</div>
+            <div className="d-notes" data-overflow-ok>
+              {item.notes}
+            </div>
           )}
         </section>
 
-        <section className="d-panel d-speaker">
+        <section className="d-panel d-speaker" ref={speakerRef}>
           <div className="d-label">
             {speaker
               ? speaker.kind === "speak"
@@ -155,7 +174,9 @@ function FloorLayout({
           </div>
           {speaker ? (
             <>
-              <div className="d-speaker-name">
+              <div
+                className={`d-speaker-name ${lengthClass(speaker.person.name, 22, 40)}`}
+              >
                 <Person person={speaker.person} />
               </div>
               <div className={`d-speaker-time ${timeClass}`}>{timeText}</div>
@@ -191,8 +212,8 @@ function FloorLayout({
             Nobody waiting
           </div>
         ) : (
-          <ol className="d-queue">
-            {queue.slice(0, maxRows).map((q, i) => (
+          <ol className="d-queue" ref={listRef}>
+            {queue.map((q, i) => (
               <li key={q.id}>
                 <span className="pos">{i + 1}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>
@@ -205,17 +226,195 @@ function FloorLayout({
             ))}
           </ol>
         )}
-        {queue.length > maxRows && (
-          <div className="d-more">+ {queue.length - maxRows} more</div>
+        {queue.length > shown && (
+          <div className="d-more">+ {queue.length - shown} more</div>
         )}
       </section>
     </main>
   );
 }
 
-function AgendaLayout({ view, now }: { view: MeetingView; now: number }) {
+/**
+ * What's being voted on, verbatim, and nothing else competing with it. The
+ * running tally stays hidden until the vote closes, so nobody votes with the
+ * crowd; the room sees only how many ballots are in.
+ */
+function VoteLayout({ vote }: { vote: VoteView }) {
+  const length = vote.question.length;
+  const size = length < 140 ? "q-short" : length < 420 ? "q-medium" : "q-long";
+  const open = vote.status === "open";
+  const questionRef = useShrinkToFit<HTMLElement>(`${vote.question}|${open}`);
+  const sideRef = useShrinkToFit<HTMLElement>(
+    `${open}|${vote.cast}|${JSON.stringify(vote.result)}`,
+  );
+  const rollRef = useShrinkToFit<HTMLElement>(JSON.stringify(vote.roster));
+  const result = vote.result;
   return (
-    <main className="d-agenda">
+    <main className={`d-vote ${open ? "" : "closed"}`}>
+      <section className="d-panel d-vote-question" ref={questionRef}>
+        <div className="d-label">
+          {open ? "Vote open" : "Vote result"} · {ruleText(vote)}
+        </div>
+        {/* Shown in full while open; once closed the result matters most,
+            so a long motion is clamped to make room for it. */}
+        <div
+          className={`d-question ${size}`}
+          data-overflow-ok={open ? undefined : true}
+        >
+          {vote.question}
+        </div>
+      </section>
+      <section className="d-panel d-vote-side" ref={sideRef}>
+        {open ? (
+          <>
+            <div className="d-label">Ballots in</div>
+            <div className="d-vote-count tabular">
+              {vote.cast}
+              <span className="faint"> / {vote.eligible}</span>
+            </div>
+            <div className="progress">
+              <div
+                style={{
+                  width: `${(vote.cast / Math.max(1, vote.eligible)) * 100}%`,
+                }}
+              />
+            </div>
+            <div className="d-vote-hint">Vote on your phone</div>
+          </>
+        ) : result ? (
+          <>
+            <ResultBadge passed={result.passed} />
+            <TallyBars tally={result.total} />
+            {result.hand && (
+              <div className="d-vote-hint tabular">
+                Includes a room count of{" "}
+                {result.hand.yes + result.hand.no + result.hand.abstain}
+              </div>
+            )}
+          </>
+        ) : null}
+      </section>
+      {!open && vote.roster && vote.roster.length > 0 && (
+        <section className="d-panel d-roll-call" ref={rollRef}>
+          {VOTE_CHOICES.map((c) => {
+            const names = vote.roster!.filter((r) => r.choice === c);
+            return (
+              <div key={c}>
+                <div className="d-label">
+                  {CHOICE_LABELS[c]} · {names.length}
+                </div>
+                <ul>
+                  {names.map((r) => (
+                    <li key={r.person.id} data-overflow-ok>
+                      {r.person.name}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </section>
+      )}
+    </main>
+  );
+}
+
+/**
+ * Shrinks an element's type until its content fits its box, down to a floor
+ * past which it would be unreadable from the back of the room (the layout
+ * check reports anything still cut off then). `key` is whatever the content
+ * depends on; the box's own size is watched too.
+ */
+function useShrinkToFit<T extends HTMLElement>(key: string, min = 0.5) {
+  const ref = useRef<T>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fits = () =>
+      el.scrollHeight <= el.clientHeight + 1 &&
+      el.scrollWidth <= el.clientWidth + 1;
+    const fit = () => {
+      el.style.fontSize = "";
+      if (fits()) return;
+      const base = parseFloat(getComputedStyle(el).fontSize);
+      let lo = min;
+      let hi = 1;
+      for (let i = 0; i < 8; i++) {
+        const mid = (lo + hi) / 2;
+        el.style.fontSize = `${base * mid}px`;
+        if (fits()) lo = mid;
+        else hi = mid;
+      }
+      el.style.fontSize = `${base * lo}px`;
+    };
+    fit();
+    // The parent's size is what's given; the element's follows its font.
+    // Its box can change without its parent's (a banner appears below it).
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    if (el.parentElement) observer.observe(el.parentElement);
+    document.fonts?.ready.then(fit);
+    return () => observer.disconnect();
+  }, [key, min]);
+  return ref;
+}
+
+/** `short`, `medium` or `long`, for type that shrinks as text grows. */
+function lengthClass(text: string, medium: number, long: number) {
+  return text.length < medium
+    ? "len-short"
+    : text.length < long
+      ? "len-medium"
+      : "len-long";
+}
+
+/**
+ * How many rows of a list fit in its box. Rows that don't fit are hidden
+ * and counted in "+N more", rather than cut off halfway: the screen never
+ * shows half a name. Re-measured when the rows or the box change.
+ */
+function useFitCount(
+  ref: React.RefObject<HTMLOListElement | null>,
+  rows: unknown,
+) {
+  const [shown, setShown] = useState(Infinity);
+  useLayoutEffect(() => {
+    const list = ref.current;
+    if (!list) return;
+    const measure = () => {
+      const items = [...list.children] as HTMLElement[];
+      for (const li of items) li.hidden = false;
+      const bottom = list.getBoundingClientRect().bottom;
+      const first = items.findIndex(
+        (li) => li.getBoundingClientRect().bottom > bottom + 1,
+      );
+      const n = first === -1 ? items.length : first;
+      items.forEach((li, i) => (li.hidden = i >= n));
+      setShown(n);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [ref, rows]);
+  return shown;
+}
+
+function MessageLayout({ text }: { text: string }) {
+  const ref = useShrinkToFit<HTMLDivElement>(text);
+  return (
+    <div className="d-message" ref={ref}>
+      {text}
+    </div>
+  );
+}
+
+function AgendaLayout({ view, now }: { view: MeetingView; now: number }) {
+  const ref = useShrinkToFit<HTMLElement>(
+    view.agenda.map((i) => i.title).join("|"),
+  );
+  return (
+    <main className="d-agenda" ref={ref}>
       <div className="d-label">Agenda</div>
       <ol>
         {view.agenda.map((item, i) => (
@@ -258,7 +457,9 @@ function BottomBar({
         const value = t.durationMs === null ? spent : t.durationMs - spent;
         return (
           <div key={t.id} className="d-chip">
-            {t.label}
+            <span className="d-chip-label" data-overflow-ok title={t.label}>
+              {t.label}
+            </span>
             <span className={`tabular ${value < 0 ? "error" : ""}`}>
               {value < 0 ? `+${formatDuration(-value)}` : formatDuration(value)}
             </span>

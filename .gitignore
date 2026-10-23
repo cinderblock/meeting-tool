@@ -8,3 +8,4 @@ dist/
 *.sqlite-*
 
 .env*.local
+apps/web/e2e/screenshots/

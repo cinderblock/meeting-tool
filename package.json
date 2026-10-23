@@ -12,13 +12,15 @@
     "start": "bun run build && bun run --filter '@meeting/server' start",
     "test": "bun test",
     "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web",
-    "check": "bun run typecheck && bun run fmt:check && bun test",
+    "check": "bun run typecheck && bun run fmt:check && bun test && bun run test:layout",
     "fmt": "oxfmt --write .",
-    "fmt:check": "oxfmt --check ."
+    "fmt:check": "oxfmt --check .",
+    "test:layout": "bun run build && bun test --timeout 60000 ./apps/web/e2e/layout.e2e.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",
     "oxfmt": "^0.74.0",
+    "playwright-core": "^1.64.1",
     "typescript": "^7.0.2"
   }
 }

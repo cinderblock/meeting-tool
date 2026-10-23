@@ -1,7 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type {
   Command,
+  LayoutIssue,
   MeetingView,
+  PublicInfo,
   ServerMessage,
   Viewer,
 } from "@meeting/core";
@@ -15,6 +17,8 @@ export interface Snapshot {
   /** The server rejected our token (expired, unpaired, removed). */
   tokenRejected: boolean;
   revoked: string | null;
+  /** Where members join; pushed by the server, which may change it. */
+  info: PublicInfo | null;
 }
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -32,7 +36,9 @@ export class Connection {
     viewer: null,
     tokenRejected: false,
     revoked: null,
+    info: null,
   };
+  private layoutReport: string | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly pending = new Map<number, (r: Result) => void>();
   private nextId = 1;
@@ -67,6 +73,7 @@ export class Connection {
     ws.onopen = () => {
       this.retry = 0;
       ws.send(JSON.stringify({ t: "hello", token: this.token }));
+      if (this.layoutReport) ws.send(this.layoutReport);
     };
     ws.onmessage = (e) =>
       this.receive(JSON.parse(String(e.data)) as ServerMessage);
@@ -108,6 +115,9 @@ export class Connection {
       case "revoked":
         this.update({ revoked: msg.reason });
         break;
+      case "public":
+        this.update({ info: msg.info });
+        break;
     }
   }
 
@@ -141,6 +151,12 @@ export class Connection {
       this.pending.set(id, resolve);
       ws.send(JSON.stringify({ t: "cmd", id, command }));
     });
+  }
+
+  /** Tells the server about text that doesn't fit here. Resent on reconnect. */
+  reportLayout(page: string, viewport: string, issues: LayoutIssue[]) {
+    this.layoutReport = JSON.stringify({ t: "layout", page, viewport, issues });
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(this.layoutReport);
   }
 
   /** Reconnects with a different identity (after joining, pairing, leaving). */

@@ -9,7 +9,9 @@
   height: 100vh;
   overflow: hidden;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  /* minmax(0, …): a 1fr row would otherwise grow to fit its content. */
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   background: var(--bg);
   cursor: none;
 }
@@ -27,6 +29,7 @@
 }
 
 .d-title {
+  min-width: 0;
   font-size: 1.35em;
   font-weight: 700;
   white-space: nowrap;
@@ -35,6 +38,7 @@
 }
 
 .d-clock {
+  white-space: nowrap;
   font-size: 1.35em;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -76,6 +80,15 @@
   font-size: 2em;
   font-weight: 750;
   line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.d-item-title.len-medium {
+  font-size: 1.6em;
+}
+
+.d-item-title.len-long {
+  font-size: 1.3em;
 }
 
 .d-notes {
@@ -85,7 +98,7 @@
   white-space: pre-wrap;
   overflow: hidden;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
 
@@ -126,6 +139,15 @@
   font-weight: 800;
   line-height: 1.05;
   letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.d-speaker-name.len-medium {
+  font-size: 2.1em;
+}
+
+.d-speaker-name.len-long {
+  font-size: 1.6em;
 }
 
 .d-speaker-time {
@@ -154,6 +176,11 @@
   padding: 0;
   overflow: hidden;
   flex: 1;
+  min-height: 0;
+}
+
+.d-queue .person-name {
+  overflow-wrap: anywhere;
 }
 
 .d-queue li {
@@ -210,6 +237,19 @@
   font-weight: 600;
 }
 
+.d-chip {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.d-chip-label {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 16em;
+}
+
 .d-chip .tabular {
   font-size: 1.3em;
   font-weight: 700;
@@ -224,6 +264,7 @@
 }
 
 .d-join {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 0.9em;
@@ -253,6 +294,9 @@
   font-weight: 750;
   line-height: 1.15;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .d-banner {
@@ -312,4 +356,103 @@
   border-radius: 0.4em;
   font-weight: 700;
   font-size: 0.9em;
+}
+
+/* Vote layout: the question owns the screen. */
+.d-vote {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 1.4em;
+  padding: 1.4em 1.6em;
+  min-height: 0;
+}
+
+.d-vote.closed:has(.d-roll-call) {
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.d-question {
+  font-weight: 750;
+  line-height: 1.15;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.d-question.q-short {
+  font-size: 2.8em;
+}
+
+.d-question.q-medium {
+  font-size: 1.9em;
+}
+
+.d-question.q-long {
+  font-size: 1.3em;
+  line-height: 1.3;
+}
+
+.d-vote-side {
+  justify-content: safe center;
+  gap: 0.8em;
+  font-size: 1.3em;
+}
+
+.d-vote-count {
+  font-size: 4.5em;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.d-vote-count .faint {
+  font-size: 0.5em;
+}
+
+.d-vote-side .progress {
+  height: 0.5em;
+}
+
+.d-vote-hint {
+  color: var(--ink-2);
+  font-size: 0.8em;
+}
+
+.d-vote-side .vote-result {
+  font-size: 2em;
+  align-self: flex-start;
+}
+
+.d-roll-call {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.4em;
+}
+
+.d-roll-call ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  columns: 2;
+  column-gap: 1em;
+  font-size: 0.95em;
+}
+
+.d-roll-call li {
+  break-inside: avoid;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* `hidden` rows are the ones that didn't fit (see useFitCount). */
+.d-queue li[hidden] {
+  display: none;
+}
+
+.d-vote.closed .d-question {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
 }
