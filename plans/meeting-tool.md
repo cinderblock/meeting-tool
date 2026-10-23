@@ -80,6 +80,12 @@ research note). The real options, and choosing between them is open question 1:
 
 ## Decisions already made (don't re-ask)
 
+- **Leaning (user, 2026-10-23): roll our own outright**, with an OpenSlides
+  compatibility or translation layer. Reasons given: yearly upstream releases, and the
+  weight of hosting OpenSlides locally, are non-starters. Not yet final; confirm before
+  building phase 4 (voting). The compatibility plan is in `research/openslides.md` →
+  "Compatibility surface".
+
 From the user's opening brief:
 
 - Runs **on an officer's computer as a Tauri app**, *or* on a small dedicated machine
@@ -171,6 +177,12 @@ from app votes and summed into the total, so the combined number is always expla
 - **Timers**: meeting clock, per item (planned against actual), per speaker (with a visible
   countdown), presentations, breakouts. Overruns roll up into an "are we behind?"
   indicator.
+- **Slides**: presenters upload a deck ahead of time or at the door (PDF and images;
+  PPTX/ODP converted to PDF on the host with LibreOffice headless if it's installed;
+  Google Slides via its PDF export link). The display renders it with pdf.js. The
+  presenter advances from their own phone, the chair can take control, and a
+  presentation timer runs on the display. Decks attach to agenda items. OpenSlides
+  projects only PDF and images and has no presenter remote.
 - **Breakouts**: groups, a timer, and a "return to main room" broadcast. Zoom integration
   comes later (see findings).
 
@@ -186,7 +198,9 @@ from app votes and summed into the total, so the combined number is always expla
    thresholds, hybrid tally, results posted to Slack.
 5. **Tauri shell and tunnel**: sidecars, monitor picking, the pairing QR, recovery
    code, moving between hosts, headless-box mode.
-6. **Later**: Zoom integration and breakouts, a minutes/report export, rule-set
+6. **OpenSlides compatibility**: CSV import/export first, then a whole-meeting JSON
+   translator pinned to one OpenSlides migration index.
+7. **Later**: Zoom integration and breakouts, a minutes/report export, rule-set
    configuration for other organizations.
 
 ## Findings / gotchas
@@ -224,24 +238,22 @@ from app votes and summed into the total, so the combined number is always expla
 - [x] `git init` (`master`), this plan, README
 - [x] OpenSlides deep-dive: adopters, codebase, NTC forks, feature coverage
   (`research/openslides.md`)
-- [ ] Spike: drive a local OpenSlides dev instance's API from outside the client (blocked
-  on question 1)
+- [x] Checked OpenSlides slide handling and its import/export formats (`research/openslides.md`)
 - [ ] Answers to the open questions ← **current step**
 - [ ] Phase 1: foundations
 - [ ] Phase 2: stack, agenda, timers
 - [ ] Phase 3: display layouts
 - [ ] Phase 4: credentialing and voting
 - [ ] Phase 5: Tauri shell and tunnel
-- [ ] Phase 6: Zoom, breakouts, minutes, generic rule sets
+- [ ] Phase 6: OpenSlides compatibility (CSV, then meeting JSON)
+- [ ] Phase 7: Zoom, breakouts, minutes, generic rule sets
 
 ## Open questions for the user
 
-1. **Position relative to OpenSlides**: standalone, complement, or companion (see Prior
-   art)? *Recommendation: companion.* First prove the OpenSlides API can be used from
-   outside the official client, against a local dev instance. If it can't, fall back to
-   complement. Either way, don't fork. Related: has SV DSA asked the NTC for an
-   instance, and does anyone on Steering already have experience with it from California
-   DSA?
+1. **Confirm "roll our own"** (currently leaning; see Decisions). If confirmed: should
+   we tell the NTC early, so a migrate-to/from-OpenSlides path is something they'd
+   welcome rather than a rival? *Recommendation: yes, and build file-level
+   compatibility, not live API compatibility.*
 2. **Architecture**: OK with a Bun/TS server as a Tauri sidecar, the same binary
    headless on a dedicated box, and an event-sourced core? *Recommendation: yes.*
 3. **Member verification for voting**: (a) a roster plus an emailed magic link before

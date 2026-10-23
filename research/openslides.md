@@ -95,8 +95,10 @@ more repos.
 
 - Automatic progressive ordering (only a badge and manual sorting).
 - ELMO.
-- A carry-in appliance or offline mode: it's a hosted multi-container system, and
-  Providence's dead Wi-Fi sank it.
+- A *lightweight* carry-in appliance. It **can** be self-hosted: it's MIT, and Docker
+  Compose runs it on a Linux box. But that's about 12 containers plus PostgreSQL and
+  Redis, which is not something you start from a Windows laptop or a Tauri app. As offered
+  to DSA it's NTC-hosted, in the cloud, so Providence's dead Wi-Fi sank it.
 - QR or low-friction joining for walk-ins.
 - Hybrid hand-count plus electronic tallies in one vote.
 - Slack posting and Zoom breakout integration.
@@ -133,7 +135,8 @@ and its one substantial customization effort stalled more than a year ago.
    coordinated changes in four or more repos and three languages, rebased every release.
 3. **A fork would lose the free hosted instance.** The point of National's offering is
    that the NTC runs it. A fork means we host a dozen containers plus Postgres and Redis
-   ourselves, and the laptop-or-mini-PC appliance stops being an option.
+   ourselves. That's feasible on a Linux mini-PC with Docker, but impractical as a Tauri
+   app on an officer's Windows laptop.
 4. **It wouldn't solve what actually sank meetings**: onboarding, walk-ins, Wi-Fi.
 
 **Better options, best first:**
@@ -154,3 +157,35 @@ and its one substantial customization effort stalled more than a year ago.
   training problems, and started STV. A companion tool that helps chapters run their
   OpenSlides better is something they might adopt or host, which a rival tool wouldn't
   be.
+
+## Slides: importing and presenting a speaker's deck
+
+Read in source (`openslides-projector-service/pkg/projector/slide/meeting_mediafile.go`,
+`templates/slides/meeting_mediafile.html`):
+
+- Files are uploaded to the meeting's **media library** (`mediafile`), then projected
+  onto any projector.
+- **Only PDF and images can be projected.** PDFs render through a pdf.js viewer at a
+  chosen page, and whoever controls the projector pages through them. Images can go
+  fullscreen. There's no PowerPoint, Keynote, Google Slides or video handling, so a
+  presenter has to export to PDF first.
+- Any agenda item, motion or election can have **attachments**, so a deck can hang off
+  its agenda item.
+- I found no presenter-mode features: no speaker notes, no "the presenter advances from
+  their phone", and no presentation timer separate from the speaker countdown.
+
+## Compatibility surface, if we roll our own
+
+What a compatibility or translation layer could target, from most stable to least:
+
+| Surface | What it is | Stability | Usefulness |
+| --- | --- | --- | --- |
+| **CSV/JSON uploads** | `participant_import` / `account_import` / `motion` / `topic` (agenda) `json_upload` plus `import` actions, all from CSV in the client | Column formats change rarely | Agenda, motions and member lists in both directions. **Cheap, do first.** |
+| **Whole-meeting JSON** | `export_meeting` presenter (superadmin only) and the `meeting.import` action, which requires a `_migration_index` | Changes with every schema migration. 4.3 reset the migrations to a new relational database (`0100_init_reldb`) | Full-fidelity meeting snapshots, both ways, pinned to one migration index. Moderate upkeep |
+| **The live API** | Backend actions over HTTP plus the autoupdate subscription service | Internal; moves with their Angular client | Live interoperation. Expensive, and the reason we'd be rolling our own disappears |
+| **Being an OpenSlides server** | Emulating their API so their client works against us | — | Don't |
+
+The CSV formats plus a whole-meeting JSON translator pinned to one migration index give a
+real **"migrate to or from OpenSlides"** path. A chapter, or National, can then move a
+meeting's agenda, motions, participants, votes and speakers between the two systems,
+without us tracking their release train live.
