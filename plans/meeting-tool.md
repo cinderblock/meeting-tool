@@ -1,7 +1,8 @@
 # Meeting tool — plan
 
-Started 2026-10-23 3:00 AM PDT (10:00Z). Status: **building phases 1–2** (foundations;
-stack, agenda, timers, ELMO, display).
+Started 2026-10-23 3:00 AM PDT (10:00Z). Status (2026-10-23 1:30 PM PDT, 20:30Z): **phases 1–2 built and verified in a browser.**
+The stack, agenda, timers, ELMO, the display and pairing all work. Next is phase 5
+(Tauri shell and tunnel) or phase 4 (voting); phase 4 is blocked on open questions 3–5.
 
 ## Goal
 
@@ -98,7 +99,7 @@ From the user's opening brief:
   for an admin to reconnect, or to move the meeting to another computer.
 - Generic in design, DSA- and SV DSA-specific in defaults.
 
-## Proposed architecture (recommendation — not yet approved)
+## Architecture (as built for phases 1–2)
 
 ```
             ┌───────────────────── meeting host (laptop or mini-PC) ─────────────────────┐
@@ -246,6 +247,27 @@ from app votes and summed into the total, so the combined number is always expla
 
 ## Findings / gotchas
 
+- **Python on this machine defaults to cp1252.** `open()` without `encoding=` fails on
+  UTF-8 files containing `─` (seen on `apps/server/src/main.ts`, "UnicodeDecodeError:
+  'charmap' codec can't decode byte 0x90"). Always use `python -X utf8` or
+  `encoding="utf-8"`. Earlier edits round-tripped byte-for-byte; I verified every file
+  is still valid UTF-8.
+- **`bun --watch` ignores files outside the cwd's project.** Run from `apps/server`, it
+  printed "File …packages/core/src/… is not in the project directory and will not be
+  watched". Fix: the server's dev script `cd`s to the repo root first.
+- **LAN address choice:** this machine has 13 IPv4 interfaces (Tailscale CGNAT
+  `100.64.x`, Hyper-V switches, link-local). The first one listed was `100.64.0.1`,
+  which phones can't reach. `lanUrls()` now ranks `192.168/16` first, then 10/8, then
+  172.16/12, then CGNAT last, and drops link-local. Still a guess: `--public-url` is the
+  real answer.
+- **TypeScript 7 (the native port) works** for `tsc -p` here. Call it as
+  `bun x tsc`; bare `npx tsc` hits npm's "not the tsc command you are looking for".
+- **oxfmt also formats Markdown** (it realigns tables). That's expected.
+- **The display's type scale:** sizing everything in `em` off
+  `font-size: min(1.55vw, 2.75vh)` works. The first pass overflowed the speaker panel at
+  1080p (name and pronouns wrapping at 3.2em); the speaker panel is now a two-column grid
+  with the clock on the right.
+
 - **Venue Wi-Fi usually isolates clients.** Phones on guest/venue networks often can't
   reach a laptop on the same network, so "join on the local Wi-Fi" can't be the primary
   path. Primary: the public tunnel URL. Option for the dedicated box: run its own hotspot.
@@ -281,9 +303,16 @@ from app votes and summed into the total, so the combined number is always expla
       (`research/openslides.md`)
 - [x] Checked OpenSlides slide handling and its import/export formats (`research/openslides.md`)
 - [x] Q1 answered: roll our own, SV DSA only
-- [ ] Phase 1: foundations ← **current step**
-- [ ] Phase 2: stack, agenda, timers
-- [ ] Phase 3: display layouts
+- [x] Phase 1: foundations. Core domain (`b294afa`), server (`093c2b0`), web app (`65a53fc`).
+      34 tests: core rules plus server end-to-end over real HTTP and WebSockets.
+- [x] Phase 2: stack, agenda, timers, ELMO. Walked through in a real browser with seeded
+      data: host pairing, a chair console at 1440px, the display at 1920×1080 (floor and
+      agenda layouts, light and dark), and the member flow on an iPhone 12 Pro viewport.
+- [~] Phase 3: display layouts. Floor, stack, agenda and message layouts exist. Still to
+  do: test on a real projector, a layout for breakouts, and an overrun warning on the
+  agenda layout.
+- [ ] **Next (proposed): phase 5, Tauri shell and tunnel.** It isn't blocked on anything,
+      and it's what makes this usable at a real meeting off the venue Wi-Fi.
 - [ ] Phase 4: credentialing and voting
 - [ ] Phase 5: Tauri shell and tunnel
 - [ ] Phase 6: OpenSlides compatibility (CSV, then meeting JSON)
