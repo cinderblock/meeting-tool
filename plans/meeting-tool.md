@@ -41,34 +41,42 @@ Silicon Valley DSA's specifically.
 
 ## Prior art — read before building
 
-The single most important finding so far: **DSA is already investing in OpenSlides.**
+The single most important finding so far: **DSA is already invested in OpenSlides**, and
+it covers more of this brief than I first assumed. Full write-up:
+[`research/openslides.md`](../research/openslides.md).
 
-- `../stack` records OpenSlides as "considering": a DSA-hosted instance was being
-  explored with OrgTools, DSA National's tech committee maintains forks of the stack, and
-  it was used at the DSA National Convention. Tech Committee notes (2025–26, line 88):
-  "Message OrgTools about a DSA hosted OpenSlides".
-- OpenSlides (MIT) already does agenda, motions with amendments, speaker lists with
-  timers, a projector view, and named/secret electronic voting.
-- Twin Cities DSA used it for a general meeting in 2024. It worked (they reached quorum
-  and passed a bylaws amendment), but logins and invites failed for some members, and
-  too few volunteers knew how to administer it.
-  <https://twincitiesdsa.org/2024/06/opensliding-into-democracy>
-- Others: OpaVote (widely used by DSA for elections), a Philly DSA online voting tool used
-  by several large chapters (unnamed in what I found), LibreOrganize (GitLab).
+- The National Tech Committee (NTC) has offered hosted OpenSlides **free to any chapter or
+  national committee since 2024-01-27**, after using it at the 2023 DSA and YDSA
+  conventions. `../stack` lists it as "considering" for SV DSA, and California DSA already
+  uses it, so our state delegates have seen it.
+- It already does most of the speaking-queue and voting mechanics. It **doesn't** do
+  automatic progressive ordering, ELMO, a room-appliance mode, QR or walk-in joining
+  (walk-in account provisioning was the NTC's biggest pain point), Slack, Zoom
+  breakouts, or STV/RCV.
+- The NTC's GitHub "forks" are stale mirrors with unfinished STV branches. That's a
+  warning about forking it ourselves, not something we can build on.
+- Twin Cities DSA (2024) and the NTC's 2023 pilot both say the same thing: the software
+  mostly worked, and **onboarding, logins, walk-ins and venue Wi-Fi** decided whether a
+  meeting went well.
+- Others: OpaVote (widely used by DSA for elections; around $110 per vote at convention
+  scale), Loomio (NPC, async), a Philly DSA voting tool, and LibreOrganize.
 
-**What that means for this project.** OpenSlides is a heavy, multi-service,
-cloud-hosted system built for conventions. What it doesn't obviously offer, and what this
-project's idea is really about: a **progressive** stack (not just FIFO), ELMO, a single
-appliance an officer can carry into a room, QR-based joining, and a hybrid room+Zoom tally
-where some votes are counted by hand. So there are three positions this tool could take,
-and choosing between them is open question 1:
+**What that means for this project.** Forking OpenSlides is the wrong move (see the
+research note). The real options, and choosing between them is open question 1:
 
-1. **Standalone.** Our own motions, voting and credentialing. The most work, and it
-   competes with where National is heading.
-2. **Complement.** Stack, ELMO, timers, display and breakouts are ours; formal votes stay
-   in OpenSlides/OpaVote, and we only mirror results onto the display.
-3. **Standalone now, with an exit.** Build voting, but keep the data model close enough to
-   OpenSlides' that a chapter can switch over later.
+1. **Standalone.** Our own motions, voting and credentialing. The most work, it
+   duplicates where National is heading, and DSA's history of volunteer-built voting tools
+   failing under load counts against it.
+2. **Complement, standalone.** The stack, ELMO, timers, display and breakouts are ours.
+   Formal votes stay in OpenSlides/OpaVote, and we mirror results onto the display by
+   hand.
+3. **Companion to OpenSlides (new, now my recommendation).** Our tool connects to the
+   chapter's NTC-hosted OpenSlides as a client. It reads the agenda, speaker list and
+   polls, writes progressive ordering back through OpenSlides' own `speaker.sort` action,
+   and adds what OpenSlides lacks (ELMO, the room display, QR join, Slack). It still runs
+   standalone when there's no OpenSlides instance. *Whether OpenSlides' client API is
+   usable from outside the official client is unverified.* That's the first thing to
+   prove.
 
 ## Decisions already made (don't re-ask)
 
@@ -214,6 +222,10 @@ from app votes and summed into the total, so the combined number is always expla
 - [x] Surveyed sibling projects and chapter systems (`../stack`, `../mgmt`)
 - [x] Prior-art survey (OpenSlides, Twin Cities DSA experience, OpaVote, Philly tool)
 - [x] `git init` (`master`), this plan, README
+- [x] OpenSlides deep-dive: adopters, codebase, NTC forks, feature coverage
+  (`research/openslides.md`)
+- [ ] Spike: drive a local OpenSlides dev instance's API from outside the client (blocked
+  on question 1)
 - [ ] Answers to the open questions ← **current step**
 - [ ] Phase 1: foundations
 - [ ] Phase 2: stack, agenda, timers
@@ -224,11 +236,12 @@ from app votes and summed into the total, so the combined number is always expla
 
 ## Open questions for the user
 
-1. **Position relative to OpenSlides**: standalone, complement, or standalone with an
-   exit (see Prior art)? *Recommendation: complement first.* Build the stack, ELMO,
-   timers and display (phases 1–3), which nobody serves well and which carry no
-   legitimacy risk. Decide on voting once those have run a real meeting and we know where
-   National's OpenSlides effort stands.
+1. **Position relative to OpenSlides**: standalone, complement, or companion (see Prior
+   art)? *Recommendation: companion.* First prove the OpenSlides API can be used from
+   outside the official client, against a local dev instance. If it can't, fall back to
+   complement. Either way, don't fork. Related: has SV DSA asked the NTC for an
+   instance, and does anyone on Steering already have experience with it from California
+   DSA?
 2. **Architecture**: OK with a Bun/TS server as a Tauri sidecar, the same binary
    headless on a dedicated box, and an event-sourced core? *Recommendation: yes.*
 3. **Member verification for voting**: (a) a roster plus an emailed magic link before
@@ -256,3 +269,4 @@ from app votes and summed into the total, so the combined number is always expla
 - Don't show individual votes on the display for anything except roll-call votes.
 - Don't build Tauri-only features. The headless box must be a full peer.
 - Don't promise live Zoom breakout control until it's been verified.
+- Don't fork OpenSlides. The NTC's own forks show how that goes (see the research note).
