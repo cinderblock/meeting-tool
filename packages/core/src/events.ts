@@ -5,9 +5,14 @@ import type {
   EntryKind,
   Id,
   Location,
+  BallotMode,
   MeetingConfig,
   Millis,
   Stance,
+  Tally,
+  Threshold,
+  VoteChoice,
+  VoteResult,
 } from "./types.ts";
 
 export interface NewAgendaItem {
@@ -58,6 +63,7 @@ export type EventBody =
   | { type: "participant.joined"; participant: NewParticipant }
   | { type: "participant.updated"; id: Id; changes: ParticipantChanges }
   | { type: "participant.removed"; id: Id }
+  | { type: "participant.credentialed"; id: Id; voting: boolean }
   | {
       type: "stack.requested";
       entry: {
@@ -92,6 +98,22 @@ export type EventBody =
   | { type: "timer.paused"; id: Id }
   | { type: "timer.reset"; id: Id }
   | { type: "timer.deleted"; id: Id }
+  | {
+      type: "vote.opened";
+      vote: {
+        id: Id;
+        itemId: Id | null;
+        question: string;
+        threshold: Threshold;
+        mode: BallotMode;
+      };
+    }
+  /** A ballot, new or changed. An officer's actor means they entered it for someone. */
+  | { type: "vote.cast"; voteId: Id; participantId: Id; choice: VoteChoice }
+  | { type: "vote.hand_counted"; voteId: Id; tally: Tally | null }
+  /** Carries the result as announced, so it never changes on replay. */
+  | { type: "vote.closed"; voteId: Id; result: VoteResult }
+  | { type: "vote.cancelled"; voteId: Id }
   | { type: "display.changed"; changes: Partial<DisplayState> };
 
 export type EventType = EventBody["type"];

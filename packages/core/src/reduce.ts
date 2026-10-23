@@ -6,6 +6,7 @@ import {
   type MeetingState,
   type Millis,
   type StackEntry,
+  type Vote,
 } from "./types.ts";
 
 export function emptyMeeting(id: Id, title: string, at: Millis): MeetingState {
@@ -25,7 +26,14 @@ export function emptyMeeting(id: Id, title: string, at: Millis): MeetingState {
     stack: {},
     timers: {},
     elmo: {},
-    display: { layout: "standard", message: "", showJoinCode: true },
+    voteOrder: [],
+    votes: {},
+    display: {
+      layout: "standard",
+      message: "",
+      showJoinCode: true,
+      voteId: null,
+    },
   };
 }
 
@@ -143,6 +151,7 @@ function applyEvent(s: MeetingState, e: MeetingEvent): MeetingState {
             ...e.participant,
             joinedAt: e.at,
             removedAt: null,
+            voting: false,
           },
         },
       };
@@ -170,6 +179,15 @@ function applyEvent(s: MeetingState, e: MeetingEvent): MeetingState {
         }
       }
       return next;
+    }
+
+    case "participant.credentialed": {
+      const p = s.participants[e.id];
+      if (!p) return s;
+      return {
+        ...s,
+        participants: { ...s.participants, [e.id]: { ...p, voting: e.voting } },
+      };
     }
 
     case "stack.requested":
@@ -272,9 +290,69 @@ function applyEvent(s: MeetingState, e: MeetingEvent): MeetingState {
       return { ...s, timers };
     }
 
+    case "vote.opened":
+      return {
+        ...s,
+        voteOrder: [...s.voteOrder, e.vote.id],
+        votes: {
+          ...s.votes,
+          [e.vote.id]: {
+            ...e.vote,
+            status: "open",
+            openedAt: e.at,
+            closedAt: null,
+            ballots: {},
+            hand: null,
+            result: null,
+          },
+        },
+        display: { ...s.display, voteId: e.vote.id },
+      };
+    case "vote.cast":
+      return patchOpenVote(s, e.voteId, (v) => ({
+        ...v,
+        ballots: {
+          ...v.ballots,
+          [e.participantId]: {
+            choice: e.choice,
+            at: e.at,
+            enteredBy: e.actor.kind === "officer" ? e.actor.name : null,
+          },
+        },
+      }));
+    case "vote.hand_counted":
+      return patchOpenVote(s, e.voteId, (v) => ({ ...v, hand: e.tally }));
+    case "vote.closed":
+      return patchOpenVote(s, e.voteId, (v) => ({
+        ...v,
+        status: "closed",
+        closedAt: e.at,
+        result: e.result,
+      }));
+    case "vote.cancelled": {
+      const next = patchOpenVote(s, e.voteId, (v) => ({
+        ...v,
+        status: "cancelled",
+        closedAt: e.at,
+      }));
+      return next.display.voteId === e.voteId
+        ? { ...next, display: { ...next.display, voteId: null } }
+        : next;
+    }
+
     case "display.changed":
       return { ...s, display: { ...s.display, ...e.changes } };
   }
+}
+
+function patchOpenVote(
+  s: MeetingState,
+  id: Id,
+  f: (v: Vote) => Vote,
+): MeetingState {
+  const vote = s.votes[id];
+  if (!vote || vote.status !== "open") return s;
+  return { ...s, votes: { ...s.votes, [id]: f(vote) } };
 }
 
 /**

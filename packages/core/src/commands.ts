@@ -30,6 +30,13 @@ const agendaKind = v.picklist([
 const entryKind = v.picklist(["speak", ...INTERRUPT_KINDS]);
 const stance = v.nullable(v.picklist(["for", "against"]));
 const location = v.picklist(["room", "remote"]);
+const count = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(0),
+  v.maxValue(100_000),
+);
+const tally = v.strictObject({ yes: count, no: count, abstain: count });
 const tier = v.picklist([
   "first_on_item",
   "fewer_on_item",
@@ -61,6 +68,7 @@ export const CommandSchema = v.variant("type", [
       elmoThreshold: v.optional(
         v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1))),
       ),
+      voterEligibility: v.optional(v.picklist(["credentialed", "anyone"])),
     }),
   }),
   cmd("meeting.start", {}),
@@ -111,6 +119,8 @@ export const CommandSchema = v.variant("type", [
     }),
   }),
   cmd("participant.remove", { id }),
+  /** The credentials desk: may this person vote? */
+  cmd("participant.credential", { id, voting: v.boolean() }),
 
   cmd("stack.request", {
     /** Defaults to the current agenda item. */
@@ -158,6 +168,25 @@ export const CommandSchema = v.variant("type", [
   cmd("timer.reset", { id }),
   cmd("timer.delete", { id }),
 
+  cmd("vote.open", {
+    /** Exactly what's being voted on: the motion as moved, verbatim. */
+    question: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2000)),
+    threshold: v.optional(v.picklist(["majority", "two_thirds", "unanimous"])),
+    mode: v.optional(v.picklist(["roll_call", "counted"])),
+    /** Defaults to the current agenda item, if there is one. */
+    itemId: v.optional(v.nullable(id)),
+  }),
+  /** Members vote for themselves; officers may enter a ballot for anyone. */
+  cmd("vote.cast", {
+    voteId: id,
+    choice: v.picklist(["yes", "no", "abstain"]),
+    participantId: v.optional(id),
+  }),
+  /** A hand or placard count from the room, replacing any earlier one. */
+  cmd("vote.hand_count", { voteId: id, tally: v.nullable(tally) }),
+  cmd("vote.close", { voteId: id }),
+  cmd("vote.cancel", { voteId: id }),
+
   cmd("display.set", {
     changes: v.strictObject({
       layout: v.optional(
@@ -165,6 +194,8 @@ export const CommandSchema = v.variant("type", [
       ),
       message: v.optional(text(500)),
       showJoinCode: v.optional(v.boolean()),
+      /** Show a vote (or its result) on the display, or `null` to clear it. */
+      voteId: v.optional(v.nullable(id)),
     }),
   }),
 ]);
@@ -209,6 +240,7 @@ export const PERMISSIONS: Record<CommandType, "chair" | "officer" | "member"> =
     "participant.add": "officer",
     "participant.update": "member",
     "participant.remove": "officer",
+    "participant.credential": "officer",
     "stack.request": "member",
     "stack.withdraw": "member",
     "stack.remove": "officer",
@@ -226,5 +258,10 @@ export const PERMISSIONS: Record<CommandType, "chair" | "officer" | "member"> =
     "timer.pause": "officer",
     "timer.reset": "officer",
     "timer.delete": "officer",
+    "vote.open": "officer",
+    "vote.cast": "member",
+    "vote.hand_count": "officer",
+    "vote.close": "officer",
+    "vote.cancel": "officer",
     "display.set": "officer",
   };

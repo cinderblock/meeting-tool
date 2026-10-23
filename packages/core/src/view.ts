@@ -4,8 +4,10 @@ import {
   type Ephemeral,
   type QueueReason,
 } from "./stack.ts";
+import { canVote, eligibleCount, openVote, tallyBallots } from "./vote.ts";
 import type {
   AgendaItem,
+  BallotMode,
   DisplayState,
   EntryKind,
   EntryStatus,
@@ -18,7 +20,13 @@ import type {
   OfficerRole,
   Stance,
   Stopwatch,
+  Tally,
+  Threshold,
   Timer,
+  Vote,
+  VoteChoice,
+  VoteResult,
+  VoteStatus,
 } from "./types.ts";
 
 /**
@@ -65,6 +73,37 @@ export interface FloorView {
   elmoCount: number;
 }
 
+export interface VoteSummary {
+  id: Id;
+  itemId: Id | null;
+  question: string;
+  threshold: Threshold;
+  mode: BallotMode;
+  status: VoteStatus;
+  openedAt: Millis;
+  closedAt: Millis | null;
+  /** Everyone, once closed. */
+  result: VoteResult | null;
+}
+
+export interface VoteView extends VoteSummary {
+  /** Ballots cast in the app so far. Everyone sees this. */
+  cast: number;
+  /** Eligible voters present right now (frozen in `result` at close). */
+  eligible: number;
+  /** The running app tally. Officers only while open. */
+  tally: Tally | null;
+  /** The entered hand count. Officers only while open. */
+  hand: Tally | null;
+  /**
+   * Who voted how. Officers always; everyone for a closed roll-call vote;
+   * otherwise `null`.
+   */
+  roster:
+    | { person: PersonRef; choice: VoteChoice; enteredBy: string | null }[]
+    | null;
+}
+
 export interface MeetingView {
   viewer: Viewer;
   meeting: {
@@ -81,16 +120,26 @@ export interface MeetingView {
   floor: FloorView | null;
   timers: Timer[];
   display: DisplayState;
+  /** The open vote, or else the one the display is showing. */
+  vote: VoteView | null;
+  /** Every closed or cancelled vote, newest first. */
+  voteHistory: VoteSummary[];
   /** Members only: their own place in things. */
   me: {
     person: PersonRef;
     /** Their waiting or speaking entries on the current item. */
     entries: EntryView[];
     elmoRaised: boolean;
+    /** May vote under the meeting's rules. */
+    canVote: boolean;
+    /** Their ballot on `vote`, if they've cast one. */
+    ballot: VoteChoice | null;
   } | null;
   /** Officers only. */
   officer: {
-    participants: (PersonRef & { joinedAt: Millis })[];
+    participants: (PersonRef & { joinedAt: Millis; voting: boolean })[];
+    /** Eligible voters who haven't voted on the open vote. */
+    notVoted: PersonRef[];
     /** Finished entries on the current item, newest first, for requeueing. */
     history: EntryView[];
     elmoNames: string[];
@@ -163,6 +212,51 @@ export function viewFor(
     };
   }
 
+  const summary = (v: Vote): VoteSummary => ({
+    id: v.id,
+    itemId: v.itemId,
+    question: v.question,
+    threshold: v.threshold,
+    mode: v.mode,
+    status: v.status,
+    openedAt: v.openedAt,
+    closedAt: v.closedAt,
+    result: v.status === "closed" ? v.result : null,
+  });
+  const current =
+    openVote(state) ??
+    (state.display.voteId ? state.votes[state.display.voteId] : undefined) ??
+    null;
+  let vote: VoteView | null = null;
+  if (current) {
+    const isOpen = current.status === "open";
+    const officerSees = viewer.kind === "officer";
+    const showNames =
+      officerSees ||
+      (current.mode === "roll_call" && current.status === "closed");
+    vote = {
+      ...summary(current),
+      cast: Object.keys(current.ballots).length,
+      eligible: isOpen ? eligibleCount(state) : (current.result?.eligible ?? 0),
+      tally: officerSees || !isOpen ? tallyBallots(current) : null,
+      hand: officerSees || !isOpen ? current.hand : null,
+      roster: showNames
+        ? Object.entries(current.ballots)
+            .map(([pid, b]) => ({
+              person: person(pid),
+              choice: b.choice,
+              enteredBy: b.enteredBy,
+            }))
+            .sort((a, b) => a.person.name.localeCompare(b.person.name))
+        : null,
+    };
+  }
+  const voteHistory = state.voteOrder
+    .flatMap((id) => state.votes[id] ?? [])
+    .filter((v) => v.status !== "open")
+    .reverse()
+    .map(summary);
+
   let me: MeetingView["me"] = null;
   if (viewer.kind === "member" && state.participants[viewer.participantId]) {
     const pid = viewer.participantId;
@@ -179,6 +273,8 @@ export function viewFor(
             .map(entryView)
         : [],
       elmoRaised: Boolean(item && state.elmo[item.id]?.[pid]),
+      canVote: canVote(state, state.participants[pid]),
+      ballot: current?.ballots[pid]?.choice ?? null,
     };
   }
 
@@ -188,7 +284,18 @@ export function viewFor(
       participants: Object.values(state.participants)
         .filter((p) => p.removedAt === null)
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((p) => ({ ...person(p.id), joinedAt: p.joinedAt })),
+        .map((p) => ({
+          ...person(p.id),
+          joinedAt: p.joinedAt,
+          voting: p.voting,
+        })),
+      notVoted:
+        current?.status === "open"
+          ? Object.values(state.participants)
+              .filter((p) => canVote(state, p) && !current.ballots[p.id])
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((p) => person(p.id))
+          : [],
       history: item
         ? Object.values(state.stack)
             .filter(
@@ -223,6 +330,8 @@ export function viewFor(
     floor,
     timers: Object.values(state.timers),
     display: state.display,
+    vote,
+    voteHistory,
     me,
     officer,
   };

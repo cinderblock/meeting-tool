@@ -58,6 +58,11 @@ export interface Participant {
   joinedAt: Millis;
   /** Set when an officer removes them; they stay in the log for attribution. */
   removedAt: Millis | null;
+  /**
+   * Credentialed to vote. Set by an officer (the credentials desk), never by
+   * the member: joining from the room QR proves nothing about membership.
+   */
+  voting: boolean;
 }
 
 /**
@@ -146,13 +151,21 @@ export interface MeetingConfig {
   selfPriorityEnabled: boolean;
   /** ELMO signals at which the display highlights the count. `null`: never. */
   elmoThreshold: number | null;
+  /**
+   * Who may cast a ballot: only participants an officer has credentialed, or
+   * anyone who joined. `anyone` is for informal meetings and testing.
+   */
+  voterEligibility: VoterEligibility;
 }
+
+export type VoterEligibility = "credentialed" | "anyone";
 
 export const DEFAULT_CONFIG: MeetingConfig = {
   speakerLimitMs: 2 * 60_000,
   progressiveTiers: ["first_on_item", "fewer_on_item", "fewer_in_meeting"],
   selfPriorityEnabled: false,
   elmoThreshold: null,
+  voterEligibility: "credentialed",
 };
 
 export interface Timer {
@@ -165,6 +178,76 @@ export interface Timer {
   itemId: Id | null;
 }
 
+export type VoteChoice = "yes" | "no" | "abstain";
+export const VOTE_CHOICES: readonly VoteChoice[] = ["yes", "no", "abstain"];
+
+/**
+ * What it takes to pass, always counted against votes cast: abstentions are
+ * recorded but count neither way, as in Robert's Rules.
+ */
+export type Threshold = "majority" | "two_thirds" | "unanimous";
+
+export const THRESHOLD_LABELS: Record<Threshold, string> = {
+  majority: "Majority",
+  two_thirds: "Two-thirds",
+  unanimous: "Unanimous",
+};
+
+/**
+ * Who can see how each person voted. `roll_call`: everyone, including the
+ * display, once the vote closes. `counted`: officers only. A true secret
+ * ballot needs ballots stored apart from voters, and isn't built yet.
+ */
+export type BallotMode = "roll_call" | "counted";
+
+export const BALLOT_MODE_LABELS: Record<BallotMode, string> = {
+  roll_call: "Roll call",
+  counted: "Counted",
+};
+
+export interface Tally {
+  yes: number;
+  no: number;
+  abstain: number;
+}
+
+export interface VoteResult {
+  /** Ballots cast in the app. */
+  app: Tally;
+  /** A hand or placard count entered by an officer, if any. */
+  hand: Tally | null;
+  total: Tally;
+  passed: boolean;
+  /** Eligible voters present when the vote closed. */
+  eligible: number;
+}
+
+export type VoteStatus = "open" | "closed" | "cancelled";
+
+export interface Ballot {
+  choice: VoteChoice;
+  at: Millis;
+  /** Set when an officer entered it for someone without a device. */
+  enteredBy: string | null;
+}
+
+export interface Vote {
+  id: Id;
+  itemId: Id | null;
+  /** Exactly what is being voted on, shown verbatim everywhere. */
+  question: string;
+  threshold: Threshold;
+  mode: BallotMode;
+  status: VoteStatus;
+  openedAt: Millis;
+  closedAt: Millis | null;
+  /** Participant id → their current ballot. Changeable until the vote closes. */
+  ballots: Record<Id, Ballot>;
+  hand: Tally | null;
+  /** Frozen when the vote closes, so the announced result never changes. */
+  result: VoteResult | null;
+}
+
 export type DisplayLayout = "standard" | "stack" | "agenda" | "message";
 
 export interface DisplayState {
@@ -172,6 +255,11 @@ export interface DisplayState {
   /** Shown full-screen by the `message` layout, and as a banner otherwise. */
   message: string;
   showJoinCode: boolean;
+  /**
+   * The vote the display is showing. Set when a vote opens, and kept after it
+   * closes so the room sees the result until an officer clears it.
+   */
+  voteId: Id | null;
 }
 
 export type MeetingPhase = "not_started" | "in_session" | "recess" | "ended";
@@ -196,6 +284,9 @@ export interface MeetingState {
   timers: Record<Id, Timer>;
   /** Per agenda item: participant id → when they raised ELMO. */
   elmo: Record<Id, Record<Id, Millis>>;
+  /** Every vote ever opened, in order. */
+  voteOrder: Id[];
+  votes: Record<Id, Vote>;
   display: DisplayState;
 }
 

@@ -2,6 +2,7 @@ import { PERMISSIONS, type Command } from "./commands.ts";
 import type { EventBody, MeetingEvent } from "./events.ts";
 import { currentSpeaker, speakingOrder, type Ephemeral } from "./stack.ts";
 import type { Actor, Id, MeetingState, Millis } from "./types.ts";
+import { canVote, computeResult, openVote } from "./vote.ts";
 
 export interface DecideContext {
   actor: Actor;
@@ -73,6 +74,12 @@ function decideBodies(
   const entry = (id: Id) =>
     s.stack[id] ?? refuse("That stack entry doesn't exist.");
   const timer = (id: Id) => s.timers[id] ?? refuse("That timer doesn't exist.");
+  const vote = (id: Id) => s.votes[id] ?? refuse("That vote doesn't exist.");
+  const openVoteById = (id: Id) => {
+    const v = vote(id);
+    if (v.status !== "open") refuse("That vote isn't open.");
+    return v;
+  };
   const participant = (id: Id) => {
     const p = s.participants[id];
     if (!p || p.removedAt !== null) refuse("That participant isn't here.");
@@ -133,6 +140,9 @@ function decideBodies(
       if (Object.values(s.stack).some((e) => e.itemId === c.id)) {
         refuse("This item has a speaking history; mark it done instead.");
       }
+      if (Object.values(s.votes).some((v) => v.itemId === c.id)) {
+        refuse("This item has votes on record; mark it done instead.");
+      }
       return [{ type: "agenda.removed", id: c.id }];
     }
     case "agenda.move":
@@ -174,6 +184,11 @@ function decideBodies(
     case "participant.remove":
       participant(c.id);
       return [{ type: "participant.removed", id: c.id }];
+    case "participant.credential":
+      if (participant(c.id).voting === c.voting) {
+        refuse(c.voting ? "Already a voting member." : "Already non-voting.");
+      }
+      return [{ type: "participant.credentialed", id: c.id, voting: c.voting }];
 
     case "stack.request": {
       const it = item(c.itemId);
@@ -335,7 +350,63 @@ function decideBodies(
       timer(c.id);
       return [{ type: "timer.deleted", id: c.id }];
 
+    case "vote.open": {
+      if (s.phase !== "in_session") refuse("Votes happen while in session.");
+      const already = openVote(s);
+      if (already) refuse("Close or cancel the open vote first.");
+      const itemId =
+        c.itemId === undefined
+          ? s.currentItemId
+          : c.itemId && item(c.itemId).id;
+      return [
+        {
+          type: "vote.opened",
+          vote: {
+            id: ctx.newId(),
+            itemId: itemId ?? null,
+            question: c.question,
+            threshold: c.threshold ?? "majority",
+            mode: c.mode ?? "counted",
+          },
+        },
+      ];
+    }
+    case "vote.cast": {
+      const v = openVoteById(c.voteId);
+      const who = subject(c.participantId);
+      if (!canVote(s, s.participants[who])) {
+        refuse(
+          actor.kind === "member"
+            ? "You aren't credentialed to vote. Check in with the credentials desk."
+            : "That person isn't credentialed to vote.",
+        );
+      }
+      if (v.ballots[who]?.choice === c.choice)
+        refuse("That's already the vote.");
+      return [
+        {
+          type: "vote.cast",
+          voteId: v.id,
+          participantId: who,
+          choice: c.choice,
+        },
+      ];
+    }
+    case "vote.hand_count":
+      openVoteById(c.voteId);
+      return [{ type: "vote.hand_counted", voteId: c.voteId, tally: c.tally }];
+    case "vote.close": {
+      const v = openVoteById(c.voteId);
+      return [
+        { type: "vote.closed", voteId: v.id, result: computeResult(s, v) },
+      ];
+    }
+    case "vote.cancel":
+      openVoteById(c.voteId);
+      return [{ type: "vote.cancelled", voteId: c.voteId }];
+
     case "display.set":
+      if (c.changes.voteId) vote(c.changes.voteId);
       return [{ type: "display.changed", changes: c.changes }];
   }
 }

@@ -7,3 +7,4 @@ export * from "./reduce.ts";
 export * from "./stack.ts";
 export * from "./types.ts";
 export * from "./view.ts";
+export * from "./vote.ts";
