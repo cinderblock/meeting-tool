@@ -15,6 +15,7 @@ import {
   ruleText,
   TallyBars,
 } from "../components/vote.tsx";
+import { ScrollHome } from "../components/ScrollHome.tsx";
 import {
   Person,
   PhaseBadge,
@@ -288,31 +289,36 @@ function Member({
       {floor && (floor.speaker || floor.queue.length > 0) && (
         <section className="card">
           <h2>Stack</h2>
-          <ol className="list">
-            {floor.speaker && (
-              <li>
-                <span
-                  className="pos"
-                  style={{
-                    background: "var(--accent)",
-                    color: "var(--accent-ink)",
-                  }}
-                >
-                  ▶
-                </span>
-                <Person person={floor.speaker.person} />
-              </li>
-            )}
-            {floor.queue.map((q, i) => (
-              <li key={q.id}>
-                <span className="pos">{i + 1}</span>
-                <span style={{ flex: 1 }}>
-                  <Person person={q.person} />{" "}
-                  <ReasonBadges entry={q} reason={q.reason} />
-                </span>
-              </li>
-            ))}
-          </ol>
+          <ScrollHome
+            label="Speaking stack"
+            resetKey={floor.speaker?.id ?? null}
+          >
+            <ol className="list">
+              {floor.speaker && (
+                <li>
+                  <span
+                    className="pos"
+                    style={{
+                      background: "var(--accent)",
+                      color: "var(--accent-ink)",
+                    }}
+                  >
+                    ▶
+                  </span>
+                  <Person person={floor.speaker.person} />
+                </li>
+              )}
+              {floor.queue.map((q, i) => (
+                <li key={q.id}>
+                  <span className="pos">{i + 1}</span>
+                  <span style={{ flex: 1 }}>
+                    <Person person={q.person} />{" "}
+                    <ReasonBadges entry={q} reason={q.reason} />
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </ScrollHome>
         </section>
       )}
 

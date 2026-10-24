@@ -28,6 +28,7 @@ import {
   SettingsPanel,
   TimersPanel,
 } from "./ChairPanels.tsx";
+import { ScrollHome } from "../components/ScrollHome.tsx";
 import { VoteHistory, VotePanel } from "./VotePanel.tsx";
 
 /** The officers' console: runs the agenda, the floor, timers and the display. */
@@ -312,83 +313,87 @@ function FloorPanel({
         {floor.queue.length === 0 ? (
           <p className="empty">Nobody waiting.</p>
         ) : (
-          <ol className="list">
-            {floor.queue.map((q, i) => (
-              <li key={q.id} style={{ alignItems: "flex-start" }}>
-                <span className="pos">{i + 1}</span>
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <Person person={q.person} />
-                  <div
-                    className="row"
-                    style={{ gap: "0.25rem", marginTop: "0.2rem" }}
-                  >
-                    <ReasonBadges entry={q} reason={q.reason} />
-                    {q.speechesInMeeting > 0 && (
-                      <span className="small faint">
-                        spoken {q.speechesInMeeting}× today
-                      </span>
-                    )}
-                  </div>
-                </span>
-                <span className="queue-actions">
-                  <button
-                    className="btn-small"
-                    onClick={() => run({ type: "floor.give", entryId: q.id })}
-                  >
-                    Call
-                  </button>
-                  {q.kind === "speak" &&
-                    (q.reason.kind === "chair_next" ||
-                    q.reason.kind === "chair_back" ? (
-                      <button
-                        className="btn-small"
-                        onClick={() =>
-                          run({ type: "stack.move", entryId: q.id, to: null })
-                        }
-                      >
-                        Undo move
-                      </button>
-                    ) : (
-                      <>
+          <ScrollHome label="Speaking stack" resetKey={speaker?.id ?? null}>
+            <ol className="list">
+              {floor.queue.map((q, i) => (
+                <li key={q.id} style={{ alignItems: "flex-start" }}>
+                  <span className="pos">{i + 1}</span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <Person person={q.person} />
+                    <div
+                      className="row"
+                      style={{ gap: "0.25rem", marginTop: "0.2rem" }}
+                    >
+                      <ReasonBadges entry={q} reason={q.reason} />
+                      {q.speechesInMeeting > 0 && (
+                        <span className="small faint">
+                          spoken {q.speechesInMeeting}× today
+                        </span>
+                      )}
+                    </div>
+                  </span>
+                  <span className="queue-actions">
+                    <button
+                      className="btn-small"
+                      onClick={() => run({ type: "floor.give", entryId: q.id })}
+                    >
+                      Call
+                    </button>
+                    {q.kind === "speak" &&
+                      (q.reason.kind === "chair_next" ||
+                      q.reason.kind === "chair_back" ? (
                         <button
                           className="btn-small"
-                          title="Move to the front of the speaking stack"
                           onClick={() =>
-                            run({
-                              type: "stack.move",
-                              entryId: q.id,
-                              to: "next",
-                            })
+                            run({ type: "stack.move", entryId: q.id, to: null })
                           }
                         >
-                          ↑ Next
+                          Undo move
                         </button>
-                        <button
-                          className="btn-small"
-                          title="Move to the back of the speaking stack"
-                          onClick={() =>
-                            run({
-                              type: "stack.move",
-                              entryId: q.id,
-                              to: "back",
-                            })
-                          }
-                        >
-                          ↓ Back
-                        </button>
-                      </>
-                    ))}
-                  <button
-                    className="btn-small btn-danger"
-                    title="Take off the stack"
-                    onClick={() => run({ type: "stack.remove", entryId: q.id })}
-                  >
-                    ✕
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ol>
+                      ) : (
+                        <>
+                          <button
+                            className="btn-small"
+                            title="Move to the front of the speaking stack"
+                            onClick={() =>
+                              run({
+                                type: "stack.move",
+                                entryId: q.id,
+                                to: "next",
+                              })
+                            }
+                          >
+                            ↑ Next
+                          </button>
+                          <button
+                            className="btn-small"
+                            title="Move to the back of the speaking stack"
+                            onClick={() =>
+                              run({
+                                type: "stack.move",
+                                entryId: q.id,
+                                to: "back",
+                              })
+                            }
+                          >
+                            ↓ Back
+                          </button>
+                        </>
+                      ))}
+                    <button
+                      className="btn-small btn-danger"
+                      title="Take off the stack"
+                      onClick={() =>
+                        run({ type: "stack.remove", entryId: q.id })
+                      }
+                    >
+                      ✕
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </ScrollHome>
         )}
         <AddToStack view={view} run={run} />
       </section>
