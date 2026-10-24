@@ -113,7 +113,12 @@ const memberIds: string[] = [];
 async function launch(): Promise<Browser> {
   for (const channel of ["chrome", "msedge", "chromium"]) {
     try {
-      return await chromium.launch({ channel, headless: true });
+      // Headless Chrome turns smooth scrolling off; phones have it on.
+      return await chromium.launch({
+        channel,
+        headless: true,
+        args: ["--enable-smooth-scrolling"],
+      });
     } catch {
       // Try the next one.
     }
@@ -430,12 +435,32 @@ describe("long lists on a phone", () => {
         1 + chair.view!.floor!.queue.length,
       );
 
+      // Count each landing bounce at the top.
+      await list.evaluate((el) => {
+        const w = window as unknown as { landed: number };
+        w.landed = 0;
+        new MutationObserver(() => {
+          if (el.hasAttribute("data-landed")) w.landed++;
+        }).observe(el, { attributeFilter: ["data-landed"] });
+      });
+      const landed = () =>
+        page.evaluate(() => (window as unknown as { landed: number }).landed);
+
+      // Often still gliding down when the new speaker arrives: the bounce
+      // must wait for the trip home, not fire on the end of this scroll.
       await scrollDown();
       await run({ type: "floor.give" });
       await page.waitForFunction(
         () =>
           document.querySelector(".scroll-list")!.scrollTop === 0 &&
           !document.querySelector(".to-top"),
+      );
+      await page.waitForFunction(
+        () => (window as unknown as { landed: number }).landed === 1,
+      );
+      // The bounce cleans up after itself.
+      await page.waitForFunction(
+        () => !document.querySelector(".scroll-list[data-landed]"),
       );
 
       await scrollDown();
@@ -445,6 +470,10 @@ describe("long lists on a phone", () => {
       await page.waitForFunction(
         () => document.querySelector(".scroll-list")!.scrollTop === 0,
       );
+      await page.waitForFunction(
+        () => (window as unknown as { landed: number }).landed === 2,
+      );
+      expect(await landed()).toBe(2);
     } finally {
       await browser.close();
     }

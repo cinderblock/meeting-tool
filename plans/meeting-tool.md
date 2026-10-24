@@ -299,7 +299,11 @@ from app votes and summed into the total, so the combined number is always expla
   files in the binary. The binary keeps `data/` next to itself. About 80 MB each.
 - **Scrolling lists** (`apps/web/src/components/ScrollHome.tsx`): a bounded scroll
   region (max `min(60vh, 34rem)`) with a "↑ Top" button when scrolled; resets on
-  `resetKey` (the speaker's entry id) or after 20 s without scroll/touch/keys.
+  `resetKey` (the speaker's entry id) or after 20 s without scroll/touch/keys. The
+  motion is CSS (user, 2026-10-24: "css animations… no js"): `scroll-behavior: smooth`
+  for the glide, and a `linear()`-eased `scroll-settle` keyframe for a small overshoot
+  and spring-back once it lands (`[data-landed]`, set on `scrollend`, since CSS can't
+  detect the end of a scroll). Both are off under `prefers-reduced-motion`.
 - **Layout checks** (`apps/web/src/lib/layoutCheck.ts`): finds text clipped by
   `overflow: hidden`, truncated by ellipsis or line clamp, spilling out of its own box, or
   making the page scroll. Deliberate truncation is opted out with `data-overflow-ok`;
@@ -382,6 +386,12 @@ from app votes and summed into the total, so the combined number is always expla
   machine, 6 of 23 tests hit the 60 s per-test timeout (each launches its own Chrome
   per viewport). Raised to 120 s. In isolation the new scroll test plus the vote tap
   test took 49 s including setup.
+- **Headless Chrome turns smooth scrolling off**, and Playwright's fake clock
+  (`page.clock.install()`) freezes `requestAnimationFrame` too. Sampling the list
+  without either showed `scrollTop` 958 → 0 within one frame. With
+  `--enable-smooth-scrolling` (now in the test launcher): a ~550 ms ease-out glide,
+  then a 10 px overshoot peaking ~100 ms after landing, a 0.7 px rebound, still by
+  ~1.15 s.
 - **The bylaws aren't in the connected Google Drive.** Searched 2026-10-24 for titles
   containing "bylaws" / "standing rules" and for SV DSA documents mentioning bylaws or
   quorum: nothing. They're likely in a chapter Drive this account can't see.

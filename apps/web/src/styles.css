@@ -457,6 +457,31 @@ label.inline input {
   max-height: var(--scroll-max, min(60vh, 34rem));
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-behavior: smooth;
+}
+
+/* Arriving back at the top: carry a little past it, spring back, settle. */
+.scroll-list[data-landed] > * {
+  animation: scroll-settle 600ms
+    linear(0, 0.7 8%, 1 18%, 0.55 38%, 0.15 58%, -0.08 72%, -0.04 86%, 0);
+}
+
+@keyframes scroll-settle {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(0.65rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-list {
+    scroll-behavior: auto;
+  }
+  .scroll-list[data-landed] > * {
+    animation: none;
+  }
 }
 
 .scroll-list:focus-visible {

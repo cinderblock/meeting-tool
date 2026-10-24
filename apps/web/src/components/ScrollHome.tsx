@@ -25,9 +25,27 @@ export function ScrollHome({
   const ref = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
 
+  /** A trip home is under way and hasn't landed (or been interrupted). */
+  const homing = useRef(false);
+
+  // The glide is CSS (`scroll-behavior: smooth`) and so is the little
+  // settle at the top (`[data-landed]`). CSS can't tell when a scroll has
+  // finished, so this only marks the landing.
   const home = () => {
-    const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    ref.current?.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
+    const el = ref.current;
+    if (!el || el.scrollTop === 0) return;
+    homing.current = true;
+    el.scrollTop = 0;
+    // Without `scrollend` (older Safari), land when the glide should be done.
+    if (!("onscrollend" in el)) setTimeout(() => landed(el), 600);
+  };
+  const landed = (el: HTMLElement) => {
+    // Only the end of the trip home: not the end of a scroll it interrupted.
+    if (!homing.current || el.scrollTop !== 0) return;
+    homing.current = false;
+    el.removeAttribute("data-landed");
+    void el.offsetWidth; // Restart the animation if it's mid-bounce.
+    el.setAttribute("data-landed", "");
   };
 
   useEffect(home, [resetKey]);
@@ -35,18 +53,28 @@ export function ScrollHome({
   useEffect(() => {
     const el = ref.current!;
     let last = Date.now();
-    const touched = () => {
+    const scrolled = () => {
       last = Date.now();
       setAway(el.scrollTop > 40);
     };
-    const events = ["scroll", "pointerdown", "wheel", "touchstart", "keydown"];
-    for (const e of events) el.addEventListener(e, touched, { passive: true });
+    // A hand on the list cancels the bounce: they're steering now.
+    const handled = () => {
+      last = Date.now();
+      homing.current = false;
+    };
+    const onEnd = () => landed(el);
+    const hands = ["pointerdown", "wheel", "touchstart", "keydown"];
+    el.addEventListener("scroll", scrolled, { passive: true });
+    el.addEventListener("scrollend", onEnd);
+    for (const e of hands) el.addEventListener(e, handled, { passive: true });
     const timer = setInterval(() => {
       if (el.scrollTop > 0 && Date.now() - last >= idleMs) home();
     }, 1000);
     return () => {
       clearInterval(timer);
-      for (const e of events) el.removeEventListener(e, touched);
+      el.removeEventListener("scroll", scrolled);
+      el.removeEventListener("scrollend", onEnd);
+      for (const e of hands) el.removeEventListener(e, handled);
     };
   }, [idleMs]);
 
@@ -58,6 +86,7 @@ export function ScrollHome({
         role="region"
         aria-label={label}
         tabIndex={0}
+        onAnimationEnd={(e) => e.currentTarget.removeAttribute("data-landed")}
       >
         {children}
       </div>
