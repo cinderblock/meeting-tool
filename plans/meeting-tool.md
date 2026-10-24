@@ -1,9 +1,10 @@
 # Meeting tool — plan
 
-Started 2026-10-23 3:00 AM PDT (10:00Z). Status (2026-10-23 evening PDT): **phases 1–2
-done; yes/no voting, Slack results, HTTPS-only phone links, cloudflared management and
-layout-overflow checks built.** The Tauri shell itself waits on the user's answer to
-open question 8 (Bun or Rust backend).
+Started 2026-10-23 3:00 AM PDT (10:00Z). Status (2026-10-24 1:00 PM PDT (20:00Z)):
+**phases 1–2 done; yes/no voting, Slack results, HTTPS-only phone links, cloudflared
+management, layout-overflow checks and the single-file binary built.** Next: the Tauri
+shell around that binary, then getting ready for the user's shadow run at the next
+general meeting.
 
 ## Goal
 
@@ -96,6 +97,21 @@ research note). The real options, and choosing between them is open question 1:
   Built in the server (`apps/server/src/tunnel.ts`) so the headless box gets it too; the
   Tauri shell will show the host console that drives it.
 - **Detect text overflow automatically**, in tests and at runtime (user, 2026-10-23).
+- **Keep Bun for the backend** (user, 2026-10-24: "keep Bun for now"), distributed as
+  **one self-contained executable** built with `bun build --compile`, web app embedded.
+- **Long lists: the room display fits and hides ("+N more"); personal devices scroll**
+  (user, 2026-10-24). Phones and the chair console scroll the stack in place, and it
+  scrolls back to the top on a new speaker or after 20 s untouched.
+- **Rules of order are configurable**: SV DSA uses its own variants; "official" Robert's
+  Rules must remain an option for other organizations eventually (user, 2026-10-24).
+- **First real use is a shadow run**: the user will run it alone, alongside the next
+  general meeting they attend, not as the meeting's tool of record (user, 2026-10-24).
+- **Cloudflare for now: the user's test SV DSA account**; if the chapter adopts the tool
+  it moves to a shared account (user, 2026-10-24). Any change in either account is
+  still per-change approval.
+- **Headless boxes keep the managed-tunnel option**, but are expected to bring their own
+  tunnel/worker setup (user, 2026-10-24). That path is `--public-url` with an
+  externally run cloudflared; nothing else needed yet.
 - **Architecture as proposed** below (Bun/TS server, event log, one web app, Tauri as a
   shell later). The user said "let's get building" after reading it, with no objection.
 
@@ -275,6 +291,15 @@ from app votes and summed into the total, so the combined number is always expla
   hostname; routing configured in the Cloudflare account, never by us). The token is
   passed in `TUNNEL_TOKEN`, not argv. The process is supervised with backoff, and the
   mode persists, so a restart brings the tunnel back.
+- **Single-file binary** (`scripts/build-binary.ts`, `bun run build:binary`): builds the
+  web app, generates `build/entry.ts` importing every `apps/web/dist` file
+  `with { type: "file" }`, and compiles it with `apps/server/src/cli.ts` for
+  windows-x64, linux-x64, linux-arm64, darwin-arm64. The server reads web files through
+  a `WebAssets` interface (`apps/server/src/web.ts`): a directory from source, embedded
+  files in the binary. The binary keeps `data/` next to itself. About 80 MB each.
+- **Scrolling lists** (`apps/web/src/components/ScrollHome.tsx`): a bounded scroll
+  region (max `min(60vh, 34rem)`) with a "↑ Top" button when scrolled; resets on
+  `resetKey` (the speaker's entry id) or after 20 s without scroll/touch/keys.
 - **Layout checks** (`apps/web/src/lib/layoutCheck.ts`): finds text clipped by
   `overflow: hidden`, truncated by ellipsis or line clamp, spilling out of its own box, or
   making the page scroll. Deliberate truncation is opted out with `data-overflow-ok`;
@@ -346,6 +371,20 @@ from app votes and summed into the total, so the combined number is always expla
   `/bylaws/` both redirect to `linktr.ee/siliconvalleydsa`, seen 2026-10-23 3:00 AM PDT
   (10:00Z)). So I couldn't read the bylaws (quorum, thresholds, remote voting rules)
   there. Not this project's problem to chase, but `../stack` may want to know.
+- **Embedded files lose their names** in a compiled Bun binary, so `Bun.file(embedded)`
+  can't infer a MIME type from it. `embeddedAssets` types each file by its URL path
+  instead (`Bun.file(urlPath).type` works without the file existing). Verified with the
+  Windows binary (JS `text/javascript`, fonts `font/woff2`) and the Linux x64 binary
+  under WSL.
+- **Cross-compiling needs no extra setup**: `--target=bun-linux-arm64` downloaded that
+  runtime on first use (6 s) from this Windows machine.
+- **The layout suite is slow under load**: with another project's server busy on this
+  machine, 6 of 23 tests hit the 60 s per-test timeout (each launches its own Chrome
+  per viewport). Raised to 120 s. In isolation the new scroll test plus the vote tap
+  test took 49 s including setup.
+- **The bylaws aren't in the connected Google Drive.** Searched 2026-10-24 for titles
+  containing "bylaws" / "standing rules" and for SV DSA documents mentioning bylaws or
+  quorum: nothing. They're likely in a chapter Drive this account can't see.
 - **Self-declared progressive-stack categories are sensitive data.** If the tool collects
   them at all, they stay in memory for the meeting and are never shown on the display or
   written to the log.
@@ -374,10 +413,18 @@ from app votes and summed into the total, so the combined number is always expla
   ranked choice.
 - [~] Phase 5: Tauri shell and tunnel. Done in the server: cloudflared download with
   digest check, quick and named tunnels, supervision, HTTPS-only links. Still to do: the
-  Tauri shell (waits on open question 8), monitor picking, headless-box packaging, a
+  Tauri shell (next; Bun confirmed), monitor picking, headless-box packaging (the binary exists), a
   real quick-tunnel run (not done: it publishes the app, so it's the user's call), the
   Caddy/local-DNS path.
 - [x] Layout-overflow detection: live reports to the host console, `bun run test:layout`.
+- [x] Scrolling stack on phones and the chair console, back to top on new speaker/idle
+      (e2e test with Playwright's fake clock).
+- [x] Single-file binary: built for Windows x64 (run and checked), Linux x64 (run under
+      WSL), Linux arm64 (built, not run). darwin-arm64 not tried.
+- [ ] Tauri shell wrapping the binary as a sidecar (next).
+- [ ] Shadow-run readiness for the next general meeting: one person driving chair,
+      stack and display from one laptop.
+- [ ] Rule-set configuration: SV DSA variant vs RONR (needs the chapter's rules).
 - [ ] Phase 6: OpenSlides compatibility (CSV, then meeting JSON)
 - [ ] Phase 7: Zoom, breakouts, minutes, generic rule sets
 
@@ -386,23 +433,28 @@ from app votes and summed into the total, so the combined number is always expla
 1. ~~Roll our own?~~ Answered 2026-10-23: yes, for SV DSA, not National.
 2. **Architecture**: OK with a Bun/TS server as a Tauri sidecar, the same binary
    headless on a dedicated box, and an event-sourced core? _Recommendation: yes._
-3. **Member verification for voting**: (a) a roster plus an emailed magic link before
+3. **Member verification for voting** (user, 2026-10-24: a big question; needs chapter
+   input. Still open): (a) a roster plus an emailed magic link before
    the meeting, (b) a credentials desk approving people by name in the room and on Zoom,
    or (c) both. Where would a roster come from: an export from `mgmt`, or National's
    list? _Recommendation: (c), with (b) only as the fallback for walk-ins._
-4. **Bylaws**: where can I read the current chapter bylaws and any standing rules
+4. **Bylaws** (user: "probably in google drive"; not in the Drive connected here,
+   searched 2026-10-24. A link or a copy would unblock quorum and thresholds): where can I read the current chapter bylaws and any standing rules
    (quorum, remote participation, voting thresholds, whether "members present" includes
    Zoom)? The website currently redirects to Linktree.
-5. **Rules of order**: strict Robert's Rules (RONR 12th ed.), or a simplified chapter
+5. ~~Rules of order~~ Answered: chapter variants for SV DSA, RONR as an option for
+   others. Still need the variants themselves (with question 4). Original: strict Robert's Rules (RONR 12th ed.), or a simplified chapter
    variant? Is progressive stack written into any standing rule, and with which
    priorities?
-6. **First real meeting**: is there a target date or meeting type (general meeting,
+6. ~~First real meeting~~ Answered: a shadow run by the user at the next general
+   meeting they attend. Original: is there a target date or meeting type (general meeting,
    steering, working group) to aim phase 2 at?
-7. **Hostname**: when it's time, whose Cloudflare account and which domain carries the
+7. ~~Hostname~~ Answered: the user's test SV DSA Cloudflare account for now; which
+   hostname is still to pick, with per-change approval. Original: when it's time, whose Cloudflare account and which domain carries the
    tunnel? A sub-domain of the user's own domain while piloting? (Needs explicit
    approval when it comes up; not now.)
 
-8. **Bun or Rust for the backend?** Asked 2026-10-23. My recommendation: keep Bun/TS
+8. ~~Bun or Rust~~ Answered 2026-10-24: keep Bun, ship one binary. Original: Asked 2026-10-23. My recommendation: keep Bun/TS
    (reasons in the reply of that date, and under Architecture above). If Rust, the
    server moves into the Tauri process and the headless box runs a Tauri-less Rust
    binary; the web clients keep TS types generated from Rust (ts-rs or specta).
