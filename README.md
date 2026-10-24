@@ -43,13 +43,29 @@ password vault. Then, on the same computer:
 
 Server options:
 
-| Option                     | Default     | What                                                                               |
-| -------------------------- | ----------- | ---------------------------------------------------------------------------------- |
-| `--port`                   | 7790        |                                                                                    |
-| `--data`                   | `./data`    | Meetings, credentials, settings and the managed cloudflared                        |
-| `--host`                   | `127.0.0.1` | Loopback only: others arrive through cloudflared or a local HTTPS proxy            |
-| `--public-url https://...` | (tunnel's)  | A fixed HTTPS address, e.g. a local Caddy with a real certificate on the same name |
-| `--insecure-lan`           | off         | Development only: plain HTTP to the LAN, binds `0.0.0.0`                           |
+| Option                     | Default     | What                                                                                |
+| -------------------------- | ----------- | ----------------------------------------------------------------------------------- |
+| `--port`                   | 7790        |                                                                                     |
+| `--data`                   | `./data`    | Meetings, credentials, settings and the managed cloudflared. The binary: next to it |
+| `--host`                   | `127.0.0.1` | Loopback only: others arrive through cloudflared or a local HTTPS proxy             |
+| `--public-url https://...` | (tunnel's)  | A fixed HTTPS address, e.g. a local Caddy with a real certificate on the same name  |
+| `--insecure-lan`           | off         | Development only: plain HTTP to the LAN, binds `0.0.0.0`                            |
+| `--web <dir>`              | (built in)  | Serve a different build of the web app                                              |
+| `--version`                |             | Print the build's version and exit                                                  |
+
+### One file to hand out
+
+```sh
+bun run build:binary                          # this machine's platform
+bun run build:binary --target linux-arm64     # or linux-x64, windows-x64, darwin-arm64
+bun run build:binary --all
+```
+
+Each build is a single executable in `dist/` (about 80 MB: the Bun runtime, the
+server and the web app in one file). Copy it anywhere and run it; the binary keeps its
+`data/` folder next to itself, so moving a meeting to another computer is copying that
+folder. The same binary serves the officer laptop (and, later, the Tauri app) and a
+headless box.
 
 ### Development
 

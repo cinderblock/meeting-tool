@@ -26,7 +26,7 @@ export function boot(
     port: 0,
     hostname: "127.0.0.1",
     publicUrl: "https://meeting.example",
-    webDist: null,
+    web: null,
     onRecoveryCode: (code) => {
       recovery = code;
     },

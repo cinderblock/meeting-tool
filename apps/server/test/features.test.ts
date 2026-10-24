@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HostInfo, PublicInfo, ServerMessage } from "@meeting/core";
 import {
@@ -10,6 +11,7 @@ import {
   pairChair,
   post,
 } from "./helpers.ts";
+import { embeddedAssets } from "../src/web.ts";
 
 const FAKE_CLOUDFLARED = [
   process.execPath,
@@ -323,5 +325,37 @@ describe("layout reports", () => {
     });
     await post(`${base}/api/host/layout/clear`, {});
     expect((await hostInfo(base)).layout).toEqual([]);
+  });
+});
+
+describe("the single-file binary's web app", () => {
+  test("embedded files are served with the right types; app routes get the shell", async () => {
+    // Stand-ins for the files `bun build --compile` embeds, under names that
+    // don't keep their extensions (as embedded ones don't).
+    const dir = mkdtempSync(join(tmpdir(), "meeting-embed-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const at = (name: string, body: string) => {
+      writeFileSync(join(dir, name), body);
+      return join(dir, name);
+    };
+    const { base } = bootTracked({
+      web: embeddedAssets({
+        "/index.html": at("a", "<!doctype html><title>shell</title>"),
+        "/assets/index-abc.js": at("b", "console.log(1)"),
+      }),
+    });
+    const get = async (path: string) => {
+      const res = await fetch(`${base}${path}`);
+      return [res.status, res.headers.get("content-type"), await res.text()];
+    };
+    expect(await get("/assets/index-abc.js")).toEqual([
+      200,
+      "text/javascript;charset=utf-8",
+      "console.log(1)",
+    ]);
+    expect((await get("/display"))[2]).toContain("shell");
+    expect((await get("/"))[1]).toStartWith("text/html");
+    expect((await get("/assets/gone-old.js"))[0]).toBe(404);
+    expect((await get("/%E0%A4%A"))[2]).toContain("shell");
   });
 });

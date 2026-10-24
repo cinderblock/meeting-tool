@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# Generated entry point for the single-file binary (scripts/build-binary.ts).
+/build/
 
 # Meeting data: event logs and credentials. Real meetings hold member names, so
 # never commit them. Tests use temporary directories.

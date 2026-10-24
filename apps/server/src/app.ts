@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync } from "node:fs";
-import { join, normalize, resolve, sep } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import * as v from "valibot";
 import type {
   HostInfo,
@@ -21,6 +21,7 @@ import {
 } from "./net.ts";
 import { isSlackWebhook, postToSlack, voteResultMessage } from "./slack.ts";
 import { TunnelManager, type TunnelOptions } from "./tunnel.ts";
+import type { WebAssets } from "./web.ts";
 
 export interface ServerOptions {
   dataDir: string;
@@ -40,7 +41,7 @@ export interface ServerOptions {
   /** Tests: how the tunnel manager finds cloudflared and releases. */
   tunnel?: Pick<TunnelOptions, "command" | "releasesApi" | "ignorePath">;
   /** Built web app to serve. `null` serves the API only (dev, tests). */
-  webDist: string | null;
+  web: WebAssets | null;
   /** Called once with the recovery code when it's first created. */
   onRecoveryCode?: (code: string) => void;
 }
@@ -180,8 +181,6 @@ export function startServer(options: ServerOptions) {
   const pairLimit = new RateLimiter(10, 60_000);
   // Global, not per address: recovery is rare, and a distributed guesser is the threat.
   const recoverLimit = new RateLimiter(5, 60_000);
-
-  const webRoot = options.webDist ? resolve(options.webDist) : null;
 
   const officer = (req: Request) => {
     const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
@@ -437,25 +436,26 @@ export function startServer(options: ServerOptions) {
   }
 
   function serveStatic(path: string): Response {
-    if (!webRoot) return fail("Not found.", 404);
-    const file = normalize(join(webRoot, decodeURIComponent(path)));
-    if (
-      file.startsWith(webRoot + sep) &&
-      existsSync(file) &&
-      !file.endsWith(sep)
-    ) {
-      const f = Bun.file(file);
-      if (f.size > 0 || path.includes(".")) {
-        const immutable = path.startsWith("/assets/");
-        return new Response(f, {
-          headers: immutable
-            ? { "cache-control": "public, max-age=31536000, immutable" }
-            : {},
-        });
-      }
+    const web = options.web;
+    if (!web) return fail("Not found.", 404);
+    let file: Blob | null = null;
+    try {
+      file = path === "/" ? null : web.get(decodeURIComponent(path));
+    } catch {
+      // A malformed %-escape: not a file, so it gets the app shell.
     }
+    if (file) {
+      const immutable = path.startsWith("/assets/");
+      return new Response(file, {
+        headers: immutable
+          ? { "cache-control": "public, max-age=31536000, immutable" }
+          : {},
+      });
+    }
+    // A stale hashed asset is gone for good; the app shell isn't it.
+    if (path.startsWith("/assets/")) return fail("Not found.", 404);
     // Client-side routes all serve the app shell.
-    return new Response(Bun.file(join(webRoot, "index.html")), {
+    return new Response(web.get("/index.html"), {
       headers: { "cache-control": "no-cache" },
     });
   }
