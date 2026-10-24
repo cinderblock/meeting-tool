@@ -14,6 +14,7 @@ import { join, resolve } from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
 import type { LayoutIssue } from "@meeting/core";
 import { startServer } from "../../server/src/app.ts";
+import { dirAssets } from "../../server/src/web.ts";
 import {
   Client,
   cleanups,
@@ -136,7 +137,7 @@ beforeAll(async () => {
     port: 0,
     hostname: "127.0.0.1",
     publicUrl: "https://meeting.svdsa.example",
-    webDist: WEB_DIST,
+    web: dirAssets(WEB_DIST),
     tunnel: { ignorePath: true },
   });
   base = `http://127.0.0.1:${app.port}`;
@@ -395,6 +396,54 @@ describe("voting in the browser", () => {
       await page.getByText("Recorded: No").waitFor();
       await chair.until(
         (v) => v.vote?.tally?.no === 1 && v.vote.tally.yes === 0,
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
+describe("long lists on a phone", () => {
+  test("the stack scrolls, and goes back to the top for a new speaker or when left alone", async () => {
+    const browser = await launch();
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+      });
+      page.setDefaultTimeout(15_000);
+      await page.clock.install();
+      await page.addInitScript(
+        (t) => localStorage.setItem("meeting.memberToken", t),
+        memberToken,
+      );
+      await page.goto(`${base}/join`);
+      const list = page.getByRole("region", { name: "Speaking stack" });
+      await list.waitFor();
+      const scrollTop = () => list.evaluate((el) => el.scrollTop);
+      const scrollDown = async () => {
+        await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+        await page.getByRole("button", { name: "↑ Top" }).waitFor();
+        expect(await scrollTop()).toBeGreaterThan(100);
+      };
+      // Every row is reachable, none hidden.
+      expect(await list.locator("li").count()).toBe(
+        1 + chair.view!.floor!.queue.length,
+      );
+
+      await scrollDown();
+      await run({ type: "floor.give" });
+      await page.waitForFunction(
+        () =>
+          document.querySelector(".scroll-list")!.scrollTop === 0 &&
+          !document.querySelector(".to-top"),
+      );
+
+      await scrollDown();
+      await page.clock.runFor(10_000);
+      expect(await scrollTop()).toBeGreaterThan(100);
+      await page.clock.runFor(12_000);
+      await page.waitForFunction(
+        () => document.querySelector(".scroll-list")!.scrollTop === 0,
       );
     } finally {
       await browser.close();
