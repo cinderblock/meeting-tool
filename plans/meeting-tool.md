@@ -2,8 +2,8 @@
 
 Started 2026-10-23 3:00 AM PDT (10:00Z). Status (2026-10-24 1:00 PM PDT (20:00Z)):
 **phases 1–2 done; yes/no voting, Slack results, HTTPS-only phone links, cloudflared
-management, layout-overflow checks and the single-file binary built.** Next: the Tauri
-shell around that binary, then getting ready for the user's shadow run at the next
+management, layout-overflow checks and the single-file binary built.** Next: pick the desktop
+shell (open question 10), then getting ready for the user's shadow run at the next
 general meeting.
 
 ## Goal
@@ -431,7 +431,7 @@ from app votes and summed into the total, so the combined number is always expla
       (e2e test with Playwright's fake clock).
 - [x] Single-file binary: built for Windows x64 (run and checked), Linux x64 (run under
       WSL), Linux arm64 (built, not run). darwin-arm64 not tried.
-- [ ] Tauri shell wrapping the binary as a sidecar (next).
+- [ ] Desktop shell: Tauri, browser-only or Bun-native (paused on open question 10).
 - [ ] Shadow-run readiness for the next general meeting: one person driving chair,
       stack and display from one laptop.
 - [ ] Rule-set configuration: SV DSA variant vs RONR (needs the chapter's rules).
@@ -470,6 +470,16 @@ from app votes and summed into the total, so the combined number is always expla
    binary; the web clients keep TS types generated from Rust (ts-rs or specta).
 9. **First quick-tunnel run**: starting one publishes the app at a random public URL.
    Fine to do from the host console whenever you want to try it.
+10. **Desktop shell** (asked 2026-10-24 after the user's "tauri is wrapping binary? what
+    happened to Bun?"): Bun stays the whole server either way; the question is only what
+    gives the officer's laptop a window. (a) Tauri (Rust shell, system webview, the
+    Bun binary as a sidecar: two executables, about 90 MB); (b) no shell: the binary
+    opens the host console in the officer's browser and puts the display on the chosen
+    monitor with the browser's Window Management API (Chromium only); (c) a Bun-native
+    shell such as Electrobun (one language, younger project, not yet evaluated).
+    _Recommendation: (b) now, since it keeps one file and works the same on the headless
+    box; revisit (a) or (c) only if the shadow run shows a real need for a tray icon,
+    autostart or a native installer._ Tauri work is paused until answered.
 
 ## Things not to do
 
