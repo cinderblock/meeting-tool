@@ -64,7 +64,7 @@ bun run build:binary --all
 Each build is a single executable in `dist/` (about 80 MB: the Bun runtime, the
 server and the web app in one file). Copy it anywhere and run it; the binary keeps its
 `data/` folder next to itself, so moving a meeting to another computer is copying that
-folder. The same binary serves the officer laptop (and, later, the Tauri app) and a
+folder. The same binary serves the officer laptop (the Electrobun desktop app, coming, runs the same server code) and a
 headless box.
 
 ### Development

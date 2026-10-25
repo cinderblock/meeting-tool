@@ -2,8 +2,8 @@
 
 Started 2026-10-23 3:00 AM PDT (10:00Z). Status (2026-10-24 1:00 PM PDT (20:00Z)):
 **phases 1–2 done; yes/no voting, Slack results, HTTPS-only phone links, cloudflared
-management, layout-overflow checks and the single-file binary built.** Next: pick the desktop
-shell (open question 10), then getting ready for the user's shadow run at the next
+management, layout-overflow checks and the single-file binary built.** Next: the Electrobun
+desktop app, then getting ready for the user's shadow run at the next
 general meeting.
 
 ## Goal
@@ -39,8 +39,8 @@ Silicon Valley DSA's specifically.
   (`siliconvalleydsa.slack.com`), Zoom (paid, two account shards), Fastmail for chapter
   email, Mailjet, `sv-dsa.org` shortlinks including `/vote`, and **OpenSlides listed as
   "considering"**.
-- Toolchain: Bun + TypeScript for everything JS (user standard); Tauri v2 for the
-  desktop shell.
+- Toolchain: Bun + TypeScript for everything (user standard). Desktop GUI: Electrobun
+  (Bun main process, system webview); no Rust anywhere.
 
 ## Prior art — read before building
 
@@ -95,8 +95,11 @@ research note). The real options, and choosing between them is open question 1:
   but still get green HTTPS; online members come through cloudflared on the same name.
 - **The desktop app must download, install and manage cloudflared** (user, 2026-10-23).
   Built in the server (`apps/server/src/tunnel.ts`) so the headless box gets it too; the
-  Tauri shell will show the host console that drives it.
+  Electrobun app will show the host console that drives it.
 - **Detect text overflow automatically**, in tests and at runtime (user, 2026-10-23).
+- **Electrobun for the GUI, plain Bun when headless, no Tauri** (user, 2026-10-25): we
+  write no Rust, so Tauri buys nothing. The desktop app runs the server inside
+  Electrobun's Bun main process.
 - **Keep Bun for the backend** (user, 2026-10-24: "keep Bun for now"), distributed as
   **one self-contained executable** built with `bun build --compile`, web app embedded.
 - **Long lists: the room display fits and hides ("+N more"); personal devices scroll**
@@ -112,12 +115,13 @@ research note). The real options, and choosing between them is open question 1:
 - **Headless boxes keep the managed-tunnel option**, but are expected to bring their own
   tunnel/worker setup (user, 2026-10-24). That path is `--public-url` with an
   externally run cloudflared; nothing else needed yet.
-- **Architecture as proposed** below (Bun/TS server, event log, one web app, Tauri as a
+- **Architecture as proposed** below (Bun/TS server, event log, one web app, a desktop
   shell later). The user said "let's get building" after reading it, with no objection.
 
 From the user's opening brief:
 
-- Runs **on an officer's computer as a Tauri app**, _or_ on a small dedicated machine
+- Runs **on an officer's computer as a desktop app** (the brief said Tauri; replaced by
+  Electrobun, below), _or_ on a small dedicated machine
   wired to the big screen. The same software must do both.
 - Remote access through **cloudflared**, so the meeting has a public web presence with
   Cloudflare protection in front of it.
@@ -130,10 +134,10 @@ From the user's opening brief:
 
 ```
             ┌───────────────────── meeting host (laptop or mini-PC) ─────────────────────┐
-            │  Tauri shell (optional)                                                     │
+            │  Electrobun app (optional; its Bun main process runs the server in-process) │
             │   ├─ display window (fullscreen on chosen monitor)                          │
             │   ├─ host console window (pairing QR, tunnel status, recovery)              │
-            │   └─ sidecars: meeting-server (Bun binary), cloudflared                     │
+            │   └─ child process: cloudflared                                             │
             │                                                                             │
             │  meeting-server (Bun + TS)                                                  │
             │   ├─ authoritative state = fold(event log)   ← SQLite (bun:sqlite)         │
@@ -151,9 +155,9 @@ Why each piece:
 
 - **One server, written in TypeScript and run on Bun**, compiled with
   `bun build --compile` to a single binary for Windows, Linux x64 and Linux arm64.
-  Tauri runs it as a sidecar; the dedicated box runs the same binary headless with the
-  display in kiosk-mode Chromium. Writing the core in Rust inside Tauri instead would split
-  the domain logic across two languages, and the clients need that logic too (below).
+  The Electrobun app imports the same server code into its own Bun main process; the
+  dedicated box runs the binary headless with the display in kiosk-mode Chromium. One
+  language end to end: the clients share the domain logic too (below).
 - **Event-sourced core.** Every action (`speaker.added`, `motion.moved`,
   `vote.cast`…) is an append-only event; state is a pure `reduce(state, event)` shared by
   server and clients. That makes these nearly free: undo for the chair ("oops, wrong
@@ -161,8 +165,8 @@ Why each piece:
   file, or replicate it live to a standby), an audit trail of who did what, and generated
   minutes. This mirrors `mgmt`'s "append-only, never overwrite history" rule.
 - **The web UI is the only UI.** Display, chair console and member view are routes of
-  one React + Vite app. Tauri only adds native affordances: picking a monitor, launching
-  cloudflared, the pairing screen. No Tauri-only features, so the headless box loses
+  one React + Vite app. The desktop app only adds native affordances: picking a monitor,
+  windows, the pairing screen. No desktop-only features, so the headless box loses
   nothing.
 - **Everyone uses the public URL by default, in-room phones included** (see the Wi-Fi
   isolation gotcha below). The LAN address is a fallback. If the internet drops, the
@@ -220,7 +224,7 @@ from app votes and summed into the total, so the combined number is always expla
 - **Monorepo with Bun workspaces**: `packages/core` (pure domain: types, `decide`,
   `reduce`, stack ordering, timer maths), `apps/server` (`Bun.serve`, HTTP + WebSocket,
   `bun:sqlite`), `apps/web` (React + Vite: `/display`, `/chair`, `/join`, `/host`,
-  `/pair`). Tauri arrives in phase 5 as `apps/desktop`.
+  `/pair`). The Electrobun app arrives in phase 5 as `apps/desktop`.
 - **Command → events → state.** A client sends a command. The server checks the role,
   then `decide(state, cmd, actor, now)` returns events or an error. The events go to
   SQLite and are folded through `reduce`. Both functions are pure, and `now` is injected
@@ -323,7 +327,7 @@ from app votes and summed into the total, so the combined number is always expla
    readable from the back of the room.
 4. **Credentialing and voting**: roster import, member verification, quorum, motions,
    thresholds, hybrid tally, results posted to Slack.
-5. **Tauri shell and tunnel**: sidecars, monitor picking, the pairing QR, recovery
+5. **Desktop app (Electrobun) and tunnel**: windows, monitor picking, the pairing QR, recovery
    code, moving between hosts, headless-box mode.
 6. **OpenSlides compatibility**: CSV import/export first, then a whole-meeting JSON
    translator pinned to one OpenSlides migration index.
@@ -421,9 +425,9 @@ from app votes and summed into the total, so the combined number is always expla
   counts, Slack results. Still to do: roster import and verification (open question 3),
   quorum (question 4), a motion stack (amendments, previous question), secret ballots,
   ranked choice.
-- [~] Phase 5: Tauri shell and tunnel. Done in the server: cloudflared download with
+- [~] Phase 5: desktop app and tunnel. Done in the server: cloudflared download with
   digest check, quick and named tunnels, supervision, HTTPS-only links. Still to do: the
-  Tauri shell (next; Bun confirmed), monitor picking, headless-box packaging (the binary exists), a
+  Electrobun app (next), monitor picking, headless-box packaging (the binary exists), a
   real quick-tunnel run (not done: it publishes the app, so it's the user's call), the
   Caddy/local-DNS path.
 - [x] Layout-overflow detection: live reports to the host console, `bun run test:layout`.
@@ -431,7 +435,7 @@ from app votes and summed into the total, so the combined number is always expla
       (e2e test with Playwright's fake clock).
 - [x] Single-file binary: built for Windows x64 (run and checked), Linux x64 (run under
       WSL), Linux arm64 (built, not run). darwin-arm64 not tried.
-- [ ] Desktop shell: Tauri, browser-only or Bun-native (paused on open question 10).
+- [ ] Desktop app in Electrobun, `apps/desktop` (next; decided 2026-10-25).
 - [ ] Shadow-run readiness for the next general meeting: one person driving chair,
       stack and display from one laptop.
 - [ ] Rule-set configuration: SV DSA variant vs RONR (needs the chapter's rules).
@@ -441,8 +445,8 @@ from app votes and summed into the total, so the combined number is always expla
 ## Open questions for the user
 
 1. ~~Roll our own?~~ Answered 2026-10-23: yes, for SV DSA, not National.
-2. **Architecture**: OK with a Bun/TS server as a Tauri sidecar, the same binary
-   headless on a dedicated box, and an event-sourced core? _Recommendation: yes._
+2. ~~Architecture~~ Answered: Bun/TS server, event-sourced core, the binary headless on
+   a dedicated box, Electrobun for the GUI (question 10).
 3. **Member verification for voting** (user, 2026-10-24: a big question; needs chapter
    input. Still open): (a) a roster plus an emailed magic link before
    the meeting, (b) a credentials desk approving people by name in the room and on Zoom,
@@ -470,7 +474,8 @@ from app votes and summed into the total, so the combined number is always expla
    binary; the web clients keep TS types generated from Rust (ts-rs or specta).
 9. **First quick-tunnel run**: starting one publishes the app at a random public URL.
    Fine to do from the host console whenever you want to try it.
-10. **Desktop shell** (asked 2026-10-24 after the user's "tauri is wrapping binary? what
+10. ~~Desktop shell~~ Answered 2026-10-25: "Use Electrobun if we want a gui. bun if it's
+    headless. no tauri since we're not running any rust." Original: (asked 2026-10-24 after the user's "tauri is wrapping binary? what
     happened to Bun?"): Bun stays the whole server either way; the question is only what
     gives the officer's laptop a window. (a) Tauri (Rust shell, system webview, the
     Bun binary as a sidecar: two executables, about 90 MB); (b) no shell: the binary
@@ -479,7 +484,7 @@ from app votes and summed into the total, so the combined number is always expla
     shell such as Electrobun (one language, younger project, not yet evaluated).
     _Recommendation: (b) now, since it keeps one file and works the same on the headless
     box; revisit (a) or (c) only if the shadow run shows a real need for a tray icon,
-    autostart or a native installer._ Tauri work is paused until answered.
+    autostart or a native installer._
 
 ## Things not to do
 
@@ -488,7 +493,8 @@ from app votes and summed into the total, so the combined number is always expla
   installs) without explicit per-change approval.
 - Don't treat a room QR or the shortlink as a voting credential.
 - Don't show individual votes on the display for anything except roll-call votes.
-- Don't build Tauri-only features. The headless box must be a full peer.
+- Don't build desktop-only features. The headless box must be a full peer.
+- Don't bring in Tauri or any Rust: the user ruled it out (2026-10-25).
 - Don't promise live Zoom breakout control until it's been verified.
 - Don't send phones to plain-HTTP addresses, and don't bind to `0.0.0.0` by default.
 - Don't put the tunnel token in argv or any API response.
