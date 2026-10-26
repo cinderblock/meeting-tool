@@ -394,8 +394,22 @@ The user will run it on their own laptop at the next meeting (user, 2026-10-25).
 - **Release build (Windows, 2026-10-25):** `bun run build:desktop` makes
   `apps/desktop/artifacts/win-x64-SVDSAMeeting-Setup.zip` (47 MB: `SV DSA Meeting-Setup.exe`
   plus the compressed app) and an update bundle; compression alone took 73 s. The
-  installer is unsigned, so SmartScreen will warn; not yet installed or run anywhere.
-  Builds are per-OS: a Mac or Linux laptop needs a build on that OS.
+  installer is unsigned, so SmartScreen will warn. Builds are per-OS: Electrobun's docs
+  say "Hutch builds for the operating system and architecture on which it is running",
+  so macOS and ARM desktop builds need a native machine or CI runner.
+- **The Windows installer, tried on noook (2026-10-25):** `SV DSA Meeting-Setup.exe`
+  (run beside its `.installer` folder) installs per-user, no admin, to
+  `%LOCALAPPDATA%\org.sv-dsa.meeting-tool\stable\app`, adds Desktop and Start-menu
+  shortcuts and an HKCU uninstall entry, and doesn't launch the app. Run from a shell, it
+  stayed open after "Installation completed successfully" until killed (a double-click
+  is unaffected). The installed app passed the self-test. `uninstall.exe` with no
+  arguments does nothing; `--uninstall [--quiet]` (what Settings → Apps runs) removes
+  it. **Meeting data survives** both uninstalling and installing over an existing copy
+  (checked with a marker file in `stable\data`). Uninstalled again afterwards.
+- **Linux desktop build in WSL works** (Ubuntu 24.04, Bun installed in the WSL user's
+  `~/.bun`): `linux-x64-SVDSAMeeting-Setup.tar.gz`, 49 MB. Built in a clone under
+  `~/build/meeting-tool` so its `.hutch/` (Linux SDK) doesn't fight the Windows one. Not
+  run: WSL has no `libwebkit2gtk-4.1`.
 - **Monitor ids and order:** Electrobun's display ids are OS handles (65624, 131073…),
   and its order isn't the desk's, so the console numbers screens left to right by
   their bounds. Sizes shown are bounds × scale factor (real pixels).
@@ -503,7 +517,12 @@ The user will run it on their own laptop at the next meeting (user, 2026-10-25).
       console window, display on any monitor / a window / off, remembered, Esc,
       links to new windows or the system browser, self-test passing on this
       machine's three monitors (Windows 11). Release build: see findings.
-- [ ] The desktop app on the user's own laptop (OS to confirm; builds are per-OS).
+- [ ] The desktop app on camtop (Windows; user, 2026-10-25). Installer in
+      `release/<version>/`; camtop wasn't on the VPN to copy it to.
+- [x] `bun run release`: server binaries for six platforms, the Windows desktop
+      installer, the Linux x64 one via WSL, `SHA256SUMS`.
+- [ ] macOS and ARM desktop builds: need a Mac / ARM machine, or CI runners (the repo
+      has no remote yet; open question 11).
 - [ ] Shadow-run readiness for the next general meeting: one person driving chair,
       stack and display from one laptop.
 - [ ] Rule-set configuration: SV DSA variant vs RONR (needs the chapter's rules).
@@ -553,6 +572,12 @@ The user will run it on their own laptop at the next meeting (user, 2026-10-25).
     _Recommendation: (b) now, since it keeps one file and works the same on the headless
     box; revisit (a) or (c) only if the shadow run shows a real need for a tray icon,
     autostart or a native installer._
+
+11. **macOS and ARM desktop builds** (asked 2026-10-25, after "make all the builds"):
+    Electrobun can't cross-compile them. Either a GitHub repo with Actions runners per
+    OS (creating the repo is outward-facing, so it needs your go-ahead: which account,
+    private?), or build on a Mac you have. _Recommendation: a private repo under your
+    account with a release workflow; it also gives macOS signing a home later._
 
 ## Things not to do
 
