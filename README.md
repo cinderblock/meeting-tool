@@ -57,7 +57,7 @@ Server options:
 
 ```sh
 bun run build:binary                          # this machine's platform
-bun run build:binary --target linux-arm64     # or linux-x64, windows-x64, darwin-arm64
+bun run build:binary --target linux-arm64     # or linux-x64, windows-x64/arm64, darwin-arm64/x64
 bun run build:binary --all
 ```
 
@@ -86,6 +86,25 @@ next to the program. It listens on port 7790 like the server, and says so if tha
 taken. The first `electrobun` command downloads Electrobun's toolchain into
 `apps/desktop/.hutch/` (gitignored), including the SDK that `bun run typecheck` checks
 against. The self-test runs on port 7792, clear of the server and of Vite.
+
+### Every build at once
+
+```sh
+bun run release            # from a clean tree; --no-wsl skips the Linux desktop build
+```
+
+Collects into `release/<version>-<commit>/`: the server binary for all six platforms,
+the desktop installer for this OS (on Windows, `SVDSAMeeting-Setup-…-win-x64.zip` and
+the same unpacked, so `SV DSA Meeting-Setup.exe` can be run straight from the folder),
+the Linux x64 desktop installer built in WSL (needs Bun installed in WSL), and
+`SHA256SUMS`. Electrobun only builds the desktop app natively, so macOS and ARM desktop
+builds need a machine of that kind.
+
+The Windows installer is per-user (no admin rights): it puts the app under
+`%LOCALAPPDATA%\org.sv-dsa.meeting-tool\stable`, with Desktop and Start-menu
+shortcuts and an entry in Settings → Apps. It isn't signed, so SmartScreen asks
+first ("More info" → "Run anyway"). Uninstalling or installing a newer build keeps
+meetings (`…\stable\data`).
 
 ### Development
 

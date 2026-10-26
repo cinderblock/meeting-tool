@@ -21,9 +21,11 @@ const OUT = join(ROOT, "dist");
 
 const TARGETS = [
   "windows-x64",
+  "windows-arm64",
   "linux-x64",
   "linux-arm64",
   "darwin-arm64",
+  "darwin-x64",
 ] as const;
 type Target = (typeof TARGETS)[number];
 

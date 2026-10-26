@@ -17,3 +17,7 @@ apps/desktop/.hutch/
 apps/desktop/.cottontail-tmp/
 apps/desktop/build/
 apps/desktop/artifacts/
+apps/desktop/artifacts-linux/
+
+# Collected builds (scripts/release.ts).
+/release/
