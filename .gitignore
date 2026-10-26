@@ -11,3 +11,9 @@ dist/
 
 .env*.local
 apps/web/e2e/screenshots/
+
+# Electrobun: the Hutch toolchain and SDK it downloads, and its build output.
+apps/desktop/.hutch/
+apps/desktop/.cottontail-tmp/
+apps/desktop/build/
+apps/desktop/artifacts/

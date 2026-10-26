@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["bun"],
+    // The SDK's sources use `self`.
+    "lib": ["ES2023", "DOM"],
+    // The Electrobun SDK isn't on npm: `electrobun prepare` projects it here.
+    "paths": {
+      "electrobun": ["./.hutch/devkit/api/sdks/main/index.ts"],
+      "electrobun/bun": ["./.hutch/devkit/api/sdks/main/index.ts"]
+    }
+  },
+  "include": ["src", "electrobun.config.ts"]
+}

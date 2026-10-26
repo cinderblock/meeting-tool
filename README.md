@@ -64,8 +64,28 @@ bun run build:binary --all
 Each build is a single executable in `dist/` (about 80 MB: the Bun runtime, the
 server and the web app in one file). Copy it anywhere and run it; the binary keeps its
 `data/` folder next to itself, so moving a meeting to another computer is copying that
-folder. The same binary serves the officer laptop (the Electrobun desktop app, coming, runs the same server code) and a
-headless box.
+folder. Use it on a headless box (a mini-PC by the projector), or on a laptop with the
+display opened in a browser.
+
+### The desktop app
+
+```sh
+bun run desktop        # build and open it (dev build)
+bun run build:desktop  # release build, in apps/desktop/build and apps/desktop/artifacts
+bun run test:desktop   # its self-test: windows flash up on each screen for a few seconds
+```
+
+`apps/desktop` is an [Electrobun](https://electrobun.dev) app: the same server running
+in Electrobun's Bun process, with the host console in a window and the display placed
+from it, fullscreen on any screen, in a window for sharing on Zoom, or off (Esc on a
+fullscreen display puts it back in a window). It uses the system's web view (WebView2 on
+Windows), so builds are small, and each is built on the platform it's for.
+
+Meetings are kept in the app's per-user data folder (the host console shows where), not
+next to the program. It listens on port 7790 like the server, and says so if that's
+taken. The first `electrobun` command downloads Electrobun's toolchain into
+`apps/desktop/.hutch/` (gitignored), including the SDK that `bun run typecheck` checks
+against. The self-test runs on port 7792, clear of the server and of Vite.
 
 ### Development
 

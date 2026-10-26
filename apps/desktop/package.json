@@ -1,0 +1,16 @@
+{
+  "name": "@meeting/desktop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cd ../.. && bun run build && cd apps/desktop && electrobun dev",
+    "build": "cd ../.. && bun run build && cd apps/desktop && electrobun build --env=stable",
+    "typecheck": "electrobun prepare && tsc -p ."
+  },
+  "dependencies": {
+    "@meeting/core": "workspace:*"
+  },
+  "devDependencies": {
+    "electrobun": "2.0.5"
+  }
+}

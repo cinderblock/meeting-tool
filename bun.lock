@@ -11,6 +11,15 @@
         "typescript": "^7.0.2",
       },
     },
+    "apps/desktop": {
+      "name": "@meeting/desktop",
+      "dependencies": {
+        "@meeting/core": "workspace:*",
+      },
+      "devDependencies": {
+        "electrobun": "2.0.5",
+      },
+    },
     "apps/server": {
       "name": "@meeting/server",
       "dependencies": {
@@ -46,6 +55,8 @@
     "@fontsource-variable/inter": ["@fontsource-variable/inter@5.3.0", "", {}, "sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA=="],
 
     "@meeting/core": ["@meeting/core@workspace:packages/core"],
+
+    "@meeting/desktop": ["@meeting/desktop@workspace:apps/desktop"],
 
     "@meeting/server": ["@meeting/server@workspace:apps/server"],
 
@@ -196,6 +207,8 @@
     "detect-libc": ["detect-libc@2.1.2", "", {}, "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="],
 
     "dijkstrajs": ["dijkstrajs@1.0.3", "", {}, "sha512-qiSlmBq9+BCdCA/L46dw8Uy93mloxsPSbwnm5yrKn2vMPiy8KyAskTF6zuV/j5BMsmOGZDPs7KjU+mjb670kfA=="],
+
+    "electrobun": ["electrobun@2.0.5", "", { "bin": { "electrobun": "bin/electrobun.cjs" } }, "sha512-/4Vp0p6LgdD7bySSblnoqM0rtcQT5uYsGeqZPhsOESeSxMGeiKsfQkBjNwMnjFI5z4StJKXfs386ay2mpif1BA=="],
 
     "emoji-regex": ["emoji-regex@8.0.0", "", {}, "sha512-MSjYzcWNOA0ewAHpz0MxpYFvwg6yjy1NG3xteoqz644VCo/RPgnr1/GGt+ic3iJTzQ8Eu3TdM14SawnVUmGE6A=="],
 

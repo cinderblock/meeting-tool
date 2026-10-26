@@ -317,6 +317,36 @@ from app votes and summed into the total, so the combined number is always expla
   and phone sizes with stress data (80-character unbroken names, the 2000-character
   maximum motion, 24 people on the stack, a full roll call).
 
+### Desktop app (Electrobun, phase 5; started 2026-10-25)
+
+The user will run it on their own laptop at the next meeting (user, 2026-10-25).
+
+- **`apps/desktop`**, an Electrobun 2.x app (Bun main process, the system webview:
+  WebView2 on Windows). Its main process imports `startServer` directly: one process,
+  no sidecar. Built with the `electrobun` npm bootstrap pinned in `bun.lock`, which
+  fetches the matching Hutch toolchain and SDK into `.hutch/` (gitignored).
+- **Windows:** the host console (`/host`) opens at start; closing it quits the app. The
+  display (`/display`) goes where the host console says: fullscreen on a chosen
+  monitor, in an ordinary window (for sharing on Zoom), or nowhere. The choice is
+  remembered in host settings and restored on the next start if that monitor is
+  still there.
+- **The server stays desktop-agnostic.** `startServer` takes an optional `screens`
+  control (list monitors, show the display on one); `HostInfo.screens` is `null`
+  without it, so the headless binary and a plain browser show the old "Open the
+  display" link instead. No desktop-only meeting features.
+- **Links** from the host console: external `https://` links open in the system
+  browser; other local pages open in a new app window, never replacing the console.
+- **Data** lives in the platform's per-user app data folder (Electrobun
+  `Utils.paths.userData`), not next to the executable, since an installed app's own
+  folder may not be writable. The host console shows where.
+- **Port:** always 7790, since a named tunnel is configured in Cloudflare against it. If
+  it's taken, the app says so (another copy, or the dev server) and quits. The
+  self-test uses 7792.
+- **Self-test** (`MEETING_SELF_TEST=1`, run by `bun run test:desktop`): a throwaway
+  data folder, then every display choice on every real monitor, Esc, an unplugged
+  screen, and the pairing link, driven through `executeJavascript` and the host API.
+  Exits 0 or 1. The user can run it on the meeting laptop beforehand.
+
 ### Build order (proposed)
 
 1. **Foundations**: the event log and reducer with tests, the server with WebSocket
@@ -335,6 +365,40 @@ from app votes and summed into the total, so the combined number is always expla
    configuration for other organizations.
 
 ## Findings / gotchas
+
+- **Electrobun 2.x isn't on npm.** The `electrobun` package (2.0.5) is a bootstrap
+  that downloads the Hutch toolchain; `electrobun prepare` projects the SDK into
+  `apps/desktop/.hutch/devkit` (imports resolve there through `tsconfig` paths; the
+  package's own module just throws "Electrobun 2.x APIs come from the Hutch devkit").
+  The app ships its own Bun (1.4.4 with 2.0.5); `bun:sqlite` works in it.
+- **WebView2 opens `target="_blank"` links in a bare popup** that outlives the app
+  (an orphan `msedgewebview2` window titled "Meeting" was still open after quitting).
+  Electrobun only emits `new-window-open` for Ctrl/Cmd-clicks (its preload,
+  `preload/events.ts`), and `BrowserView.on`'s type doesn't list the event. Fix: our
+  preload turns a plain click on such a link into a synthetic Ctrl-click, and we
+  listen on the emitter as `new-window-open-<webview id>` (`apps/desktop/src/windows.ts`).
+- **Electrobun starts WebView2 with `--disable-web-security --allow-insecure-localhost`**
+  (seen in the `msedgewebview2` command line). Acceptable only because app windows load
+  nothing but our own localhost pages; public links go to the system browser. Keep it
+  that way.
+- **No outside automation of the app's webviews on Windows:**
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port` is ignored (Electrobun
+  passes its own arguments; `chromiumFlags` is CEF-only), and UI Automation finds no
+  links inside the window. Hence the in-app self-test using `executeJavascript`.
+- **Don't click by screen position to test.** `SetForegroundWindow` from a background
+  process is refused, so one test click landed on another app's window (T3 Code)
+  instead of the console.
+- **Formatting `apps/desktop` also reformatted the downloaded SDK** in `.hutch/`;
+  `.oxfmtrc.json` now ignores it (and the build folders). Re-run `electrobun prepare`
+  after deleting `.hutch/` if that happens again.
+- **Release build (Windows, 2026-10-25):** `bun run build:desktop` makes
+  `apps/desktop/artifacts/win-x64-SVDSAMeeting-Setup.zip` (47 MB: `SV DSA Meeting-Setup.exe`
+  plus the compressed app) and an update bundle; compression alone took 73 s. The
+  installer is unsigned, so SmartScreen will warn; not yet installed or run anywhere.
+  Builds are per-OS: a Mac or Linux laptop needs a build on that OS.
+- **Monitor ids and order:** Electrobun's display ids are OS handles (65624, 131073…),
+  and its order isn't the desk's, so the console numbers screens left to right by
+  their bounds. Sizes shown are bounds × scale factor (real pixels).
 
 - **Python on this machine defaults to cp1252.** `open()` without `encoding=` fails on
   UTF-8 files containing `─` (seen on `apps/server/src/main.ts`, "UnicodeDecodeError:
@@ -435,7 +499,11 @@ from app votes and summed into the total, so the combined number is always expla
       (e2e test with Playwright's fake clock).
 - [x] Single-file binary: built for Windows x64 (run and checked), Linux x64 (run under
       WSL), Linux arm64 (built, not run). darwin-arm64 not tried.
-- [ ] Desktop app in Electrobun, `apps/desktop` (next; decided 2026-10-25).
+- [x] Desktop app in Electrobun, `apps/desktop` (2026-10-25): server in-process, host
+      console window, display on any monitor / a window / off, remembered, Esc,
+      links to new windows or the system browser, self-test passing on this
+      machine's three monitors (Windows 11). Release build: see findings.
+- [ ] The desktop app on the user's own laptop (OS to confirm; builds are per-OS).
 - [ ] Shadow-run readiness for the next general meeting: one person driving chair,
       stack and display from one laptop.
 - [ ] Rule-set configuration: SV DSA variant vs RONR (needs the chapter's rules).
@@ -495,6 +563,8 @@ from app votes and summed into the total, so the combined number is always expla
 - Don't show individual votes on the display for anything except roll-call votes.
 - Don't build desktop-only features. The headless box must be a full peer.
 - Don't bring in Tauri or any Rust: the user ruled it out (2026-10-25).
+- Don't load anything but our own localhost pages in desktop app windows: Electrobun
+  turns off WebView2's web security. Public links go to the system browser.
 - Don't promise live Zoom breakout control until it's been verified.
 - Don't send phones to plain-HTTP addresses, and don't bind to `0.0.0.0` by default.
 - Don't put the tunnel token in argv or any API response.
