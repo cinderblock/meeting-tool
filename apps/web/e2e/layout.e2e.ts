@@ -144,6 +144,19 @@ beforeAll(async () => {
     publicUrl: "https://meeting.svdsa.example",
     web: dirAssets(WEB_DIST),
     tunnel: { ignorePath: true },
+    // As in the desktop app, with more screens than a meeting would have.
+    screens: {
+      info: () => ({
+        monitors: [
+          { id: 1, width: 1080, height: 1920, primary: false },
+          { id: 2, width: 3840, height: 2160, primary: true },
+          { id: 3, width: 1920, height: 1080, primary: false },
+          { id: 4, width: 1080, height: 1920, primary: false },
+        ],
+        showing: { monitor: 3 },
+      }),
+      show() {},
+    },
   });
   base = `http://127.0.0.1:${app.port}`;
   await launch().then((b) => b.close()); // Fail early if there's no browser.

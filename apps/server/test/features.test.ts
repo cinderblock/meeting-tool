@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HostInfo, PublicInfo, ServerMessage } from "@meeting/core";
+import type {
+  DisplayTarget,
+  HostInfo,
+  PublicInfo,
+  ServerMessage,
+} from "@meeting/core";
 import {
   bootTracked,
   Client,
@@ -357,5 +362,54 @@ describe("the single-file binary's web app", () => {
     expect((await get("/"))[1]).toStartWith("text/html");
     expect((await get("/assets/gone-old.js"))[0]).toBe(404);
     expect((await get("/%E0%A4%A"))[2]).toContain("shell");
+  });
+});
+
+describe("the desktop app's screens", () => {
+  test("only the desktop app has them", async () => {
+    const { base } = bootTracked();
+    expect((await hostInfo(base)).screens).toBeNull();
+    const res = await post(`${base}/api/host/screens`, { target: "window" });
+    expect(res.status).toBe(404);
+  });
+
+  test("the host console moves the display between screens", async () => {
+    let showing = null as DisplayTarget;
+    const { base } = bootTracked({
+      screens: {
+        info: () => ({
+          monitors: [{ id: 7, width: 1920, height: 1080, primary: true }],
+          showing,
+        }),
+        show(target) {
+          if (target && target !== "window" && target.monitor !== 7)
+            throw new Error("That screen isn't connected any more.");
+          showing = target;
+        },
+      },
+    });
+    expect((await hostInfo(base)).screens?.monitors).toHaveLength(1);
+
+    const moved = await post(`${base}/api/host/screens`, {
+      target: { monitor: 7 },
+    });
+    expect(((await moved.json()) as HostInfo).screens?.showing).toEqual({
+      monitor: 7,
+    });
+
+    const gone = await post(`${base}/api/host/screens`, {
+      target: { monitor: 8 },
+    });
+    expect(gone.status).toBe(409);
+    expect(await gone.json()).toEqual({
+      error: "That screen isn't connected any more.",
+    });
+
+    const bad = await post(`${base}/api/host/screens`, { target: "tv" });
+    expect(bad.status).toBe(400);
+    expect(showing).toEqual({ monitor: 7 });
+
+    await post(`${base}/api/host/screens`, { target: null });
+    expect((await hostInfo(base)).screens?.showing).toBeNull();
   });
 });

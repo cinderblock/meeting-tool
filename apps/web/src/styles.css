@@ -259,6 +259,30 @@ label.inline input {
   color: var(--bg);
 }
 
+/* A wrapping set of choices, for more than a segmented row holds. */
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: 0.4rem;
+}
+
+.choices button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.choices button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.choices button .small {
+  opacity: 0.75;
+}
+
 /* --------------------------------------------------------------- pieces */
 
 .card {

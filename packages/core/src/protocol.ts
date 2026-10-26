@@ -104,6 +104,25 @@ export interface LayoutReport {
   clients: number;
 }
 
+/** Where the desktop app shows the display. */
+export type DisplayTarget =
+  /** Fullscreen on the monitor with this id. */
+  | { monitor: number }
+  /** An ordinary window, for sharing on Zoom or a one-screen laptop. */
+  | "window"
+  | null;
+
+/** The desktop app's monitors. `null` from the headless server or a browser. */
+export interface ScreensInfo {
+  monitors: {
+    id: number;
+    width: number;
+    height: number;
+    primary: boolean;
+  }[];
+  showing: DisplayTarget;
+}
+
 /** Only ever served to the host machine itself. */
 export interface HostInfo {
   /** Opens on a phone: HTTPS only. Empty without an HTTPS address. */
@@ -122,6 +141,10 @@ export interface HostInfo {
   layout: LayoutReport[];
   /** Shown until acknowledged, then gone for good. */
   recoveryCode: string | null;
+  /** Monitor control, in the desktop app only. */
+  screens: ScreensInfo | null;
+  /** Where meetings are kept on this computer. */
+  dataDir: string;
   devices: {
     id: Id;
     name: string;

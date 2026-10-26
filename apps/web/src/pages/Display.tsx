@@ -19,6 +19,7 @@ import {
 } from "../components/vote.tsx";
 import { useConnection, useNow } from "../lib/connection.ts";
 import { useLayoutWatch } from "../lib/layout.ts";
+import { api } from "../lib/session.ts";
 
 const LAYOUTS: DisplayLayout[] = ["standard", "stack", "agenda", "message"];
 
@@ -28,6 +29,8 @@ const LAYOUTS: DisplayLayout[] = ["standard", "stack", "agenda", "message"];
  *
  * `?layout=` pins a layout regardless of what the chair picks (a second screen
  * that always shows the stack); `?theme=light|dark` suits the projector.
+ * `?app` means the desktop app opened it, maybe fullscreen with no window
+ * controls: Esc asks the app to put it back in a window.
  */
 export function Display() {
   const params = new URLSearchParams(location.search);
@@ -37,6 +40,18 @@ export function Display() {
     if (theme === "light" || theme === "dark")
       document.documentElement.dataset.theme = theme;
   }, [theme]);
+  const inApp = params.has("app");
+  useEffect(() => {
+    if (!inApp) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape")
+        api("/api/host/screens", { body: { target: "window" } }).catch(
+          () => {},
+        );
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [inApp]);
 
   const { conn, view, status, info } = useConnection(null);
   const now = useNow(conn, 250);

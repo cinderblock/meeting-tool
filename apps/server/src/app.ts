@@ -2,11 +2,13 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import * as v from "valibot";
 import type {
+  DisplayTarget,
   HostInfo,
   JoinResponse,
   PairResponse,
   PublicInfo,
   RecoverResponse,
+  ScreensInfo,
   SlackStatus,
 } from "@meeting/core";
 import { HostDb } from "./hostdb.ts";
@@ -44,6 +46,14 @@ export interface ServerOptions {
   web: WebAssets | null;
   /** Called once with the recovery code when it's first created. */
   onRecoveryCode?: (code: string) => void;
+  /** The desktop app's monitors and display window. Absent when headless. */
+  screens?: ScreenControl;
+}
+
+export interface ScreenControl {
+  info(): ScreensInfo;
+  /** Throws an `Error` with a message for the host console if it can't. */
+  show(target: DisplayTarget): void;
 }
 
 const JoinSchema = v.strictObject({
@@ -73,6 +83,13 @@ const TunnelNamedSchema = v.strictObject({
     v.pipe(v.string(), v.trim(), v.minLength(20), v.maxLength(4000)),
   ),
   hostname: v.pipe(v.string(), v.trim(), v.maxLength(253)),
+});
+const ScreensSchema = v.strictObject({
+  target: v.union([
+    v.strictObject({ monitor: v.pipe(v.number(), v.integer()) }),
+    v.literal("window"),
+    v.null(),
+  ]),
 });
 const SlackSchema = v.strictObject({
   webhookUrl: v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(500))),
@@ -386,6 +403,17 @@ export function startServer(options: ServerOptions) {
         });
         return json(hostInfo(null));
       }
+      if (path === "/api/host/screens" && method === "POST") {
+        const screens = options.screens;
+        if (!screens) return fail("Only in the desktop app.", 404);
+        const { target } = await body(req, ScreensSchema);
+        try {
+          screens.show(target);
+        } catch (err) {
+          return fail((err as Error).message, 409);
+        }
+        return json(hostInfo(null));
+      }
       if (path === "/api/host/layout/clear" && method === "POST") {
         hub.layout.clear();
         return json(hostInfo(null));
@@ -428,6 +456,8 @@ export function startServer(options: ServerOptions) {
       },
       layout: hub.layout.list(),
       recoveryCode: pendingRecovery,
+      screens: options.screens?.info() ?? null,
+      dataDir: options.dataDir,
       devices: host.listDevices(),
       meetings: host
         .listMeetings()

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   formatDuration,
+  type DisplayTarget,
   type HostInfo,
   type OfficerRole,
   type TunnelStatus,
@@ -94,9 +95,11 @@ export function Host() {
       <header className="page-header">
         <h1>Host console</h1>
         <span className="spacer" />
-        <a className="btn" href="/display" target="_blank" rel="noreferrer">
-          Open the display
-        </a>
+        {!info.screens && (
+          <a className="btn" href="/display" target="_blank" rel="noreferrer">
+            Open the display
+          </a>
+        )}
       </header>
 
       {actionError && (
@@ -167,7 +170,14 @@ export function Host() {
               <p className="small">
                 Phones pair over HTTPS only, so start the public address first
                 (on the right). To make <em>this</em> computer an officer device
-                instead, <a href={pairing.localPairingUrl}>pair this browser</a>
+                instead,{" "}
+                <a
+                  href={pairing.localPairingUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  pair this browser
+                </a>
                 .
               </p>
             )}
@@ -212,6 +222,7 @@ export function Host() {
         </div>
 
         <div className="stack-v">
+          {info.screens && <ScreensCard info={info} act={act} />}
           <PublicAddress info={info} act={act} />
           <SlackCard info={info} act={act} />
           <LayoutCard info={info} act={act} />
@@ -231,6 +242,13 @@ export function Host() {
                 </li>
               ))}
             </ul>
+            <p
+              className="small faint"
+              style={{ margin: "0.5rem 0 0", overflowWrap: "anywhere" }}
+            >
+              Kept in <code>{info.dataDir}</code>. To move a meeting to another
+              computer, copy this folder.
+            </p>
           </section>
 
           <details className="card">
@@ -285,7 +303,12 @@ function PublicAddress({ info, act }: { info: HostInfo; act: Act }) {
       {info.joinUrl ? (
         <div>
           Members join at{" "}
-          <a href={info.joinUrl} style={{ overflowWrap: "anywhere" }}>
+          <a
+            href={info.joinUrl}
+            target="_blank"
+            rel="noreferrer"
+            style={{ overflowWrap: "anywhere" }}
+          >
             {info.joinUrl}
           </a>
           {info.insecureLan && !info.joinUrl.startsWith("https:") && (
@@ -349,7 +372,12 @@ function PublicAddress({ info, act }: { info: HostInfo; act: Act }) {
                     <>
                       {" "}
                       ·{" "}
-                      <a href={t.url} style={{ overflowWrap: "anywhere" }}>
+                      <a
+                        href={t.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ overflowWrap: "anywhere" }}
+                      >
                         {t.url}
                       </a>
                     </>
@@ -456,6 +484,48 @@ function PublicAddress({ info, act }: { info: HostInfo; act: Act }) {
           On this network (plain HTTP): {info.lanUrls.join(" · ")}
         </div>
       )}
+    </section>
+  );
+}
+
+const sameTarget = (a: DisplayTarget, b: DisplayTarget) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/** Where the display goes. Only in the desktop app, which owns the windows. */
+function ScreensCard({ info, act }: { info: HostInfo; act: Act }) {
+  const { monitors, showing } = info.screens!;
+  const choices: { target: DisplayTarget; label: string; detail: string }[] = [
+    ...monitors.map((m, i) => ({
+      target: { monitor: m.id },
+      label: `Screen ${i + 1}`,
+      detail: `${m.width}×${m.height}${m.primary ? " · main" : ""}`,
+    })),
+    { target: "window" as const, label: "Window", detail: "for Zoom" },
+    { target: null, label: "Off", detail: "" },
+  ];
+  const fullscreen = showing !== null && showing !== "window";
+  return (
+    <section className="card stack-v">
+      <header style={{ marginBottom: 0 }}>
+        <h2 style={{ flex: 1 }}>The display</h2>
+      </header>
+      <div className="choices" role="group" aria-label="Show the display on">
+        {choices.map((c) => (
+          <button
+            key={c.label}
+            aria-pressed={sameTarget(showing, c.target)}
+            onClick={() => act("/api/host/screens", { target: c.target })}
+          >
+            {c.label}
+            {c.detail && <span className="small">{c.detail}</span>}
+          </button>
+        ))}
+      </div>
+      <p className="small faint" style={{ margin: 0 }}>
+        {fullscreen
+          ? "Fullscreen. Press Esc on the display to put it in a window."
+          : "Screens are numbered left to right. A window suits sharing on Zoom, or a laptop with one screen."}
+      </p>
     </section>
   );
 }
