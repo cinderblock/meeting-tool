@@ -93,7 +93,8 @@ main({
 );
 
 const dirty = git("status", "--porcelain") ? "-dirty" : "";
-const version = `${git("describe", "--always", "--tags")}${dirty} (${new Date().toISOString().slice(0, 10)})`;
+// The local date (en-CA formats it as YYYY-MM-DD).
+const version = `${git("describe", "--always", "--tags")}${dirty} (${new Date().toLocaleDateString("en-CA")})`;
 
 mkdirSync(OUT, { recursive: true });
 for (const target of targets) {
