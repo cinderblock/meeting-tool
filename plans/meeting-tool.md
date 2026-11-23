@@ -120,6 +120,15 @@ research note). The real options, and choosing between them is open question 1:
 - **License: AGPL-3.0-or-later** (user, 2026-11-22: "we're staying AGPL", "let's add
   AGPL to our license"). `LICENSE` is the FSF's text; every package says so. Porting
   code from LibreOffice (MPL-2.0 / LGPLv3+) is fine; keep each file's header.
+- **Rules sets per organization** (user, 2026-11-22: "I want this app to not be limited
+  to SVDSA... users need to have the ability to easily load their own meeting
+  thresholds"). Robert's Rules defaults, edited in a form; a meeting copies its
+  organization's set at start and records changes as events. Covers quorum, thresholds
+  per motion kind and their basis (cast / present / members), abstentions, secret
+  votes, late-arrival admit, two-teller confirmation and member verification (roster
+  links, desk, or both: "meeting selects").
+- **Cloudflare host sign-in: registration links and passkeys, no passwords** (user,
+  2026-11-22). Replaces emailed magic links, so no email sender is needed.
 - **Combine with `../meeting-app`** (user, 2026-11-22: "combine it"). That repo, built
   the same day as a Cloudflare-hosted meeting app, becomes `apps/cloud` here, a second
   host for the same core. Its vote record replaces the single hand count. See
@@ -623,13 +632,20 @@ here officers are chair or facilitator, and any officer enters hand counts).
 1. ~~Roll our own?~~ Answered 2026-10-23: yes, for SV DSA, not National.
 2. ~~Architecture~~ Answered: Bun/TS server, event-sourced core, the binary headless on
    a dedicated box, Electrobun for the GUI (question 10).
-3. **Member verification for voting** (user, 2026-10-24: a big question; needs chapter
-   input. Still open): (a) a roster plus an emailed magic link before
+3. ~~Member verification~~ Answered 2026-11-22: "all options are supported. meeting
+   selects". Original (user, 2026-10-24: a big question; needs chapter
+   input): (a) a roster plus an emailed magic link before
    the meeting, (b) a credentials desk approving people by name in the room and on Zoom,
    or (c) both. Where would a roster come from: an export from `mgmt`, or National's
    list? _Recommendation: (c), with (b) only as the fallback for walk-ins._
-4. **Bylaws** (user: "probably in google drive"; not in the Drive connected here,
-   searched 2026-10-24. A link or a copy would unblock quorum and thresholds): where can I read the current chapter bylaws and any standing rules
+4. **Bylaws** (user, 2026-11-22: "google drive", and the app must not be limited to SV
+   DSA: organizations load their own thresholds; see Decisions → rules sets). Searched
+   both Drives 2026-11-22: only amendment drafts in
+   [Bylaws Cmte Drafts](https://drive.google.com/drive/folders/1QgLsxRWenh09qVPmT5VDeeq6KRK-QVZp)
+   and the 2017 text; no consolidated current copy. Thresholds seen: bylaw amendments
+   2/3 of the chapter, resolutions simple majority, a late resolution onto the agenda
+   2/3 "of the membership present", recall 2/3 with 14 days' notice (Art. XV §3, XV §2,
+   IX §2). Original: where can I read the current chapter bylaws and any standing rules
    (quorum, remote participation, voting thresholds, whether "members present" includes
    Zoom)? The website currently redirects to Linktree.
 5. ~~Rules of order~~ Answered: chapter variants for SV DSA, RONR as an option for
@@ -665,27 +681,33 @@ here officers are chair or facilitator, and any officer enters hand counts).
 11. **macOS and ARM desktop builds** (asked 2026-10-25, after "make all the builds"):
     Electrobun can't cross-compile them. Either a GitHub repo with Actions runners per
     OS (creating the repo is outward-facing, so it needs your go-ahead: which account,
-    private?), or build on a Mac you have. _Recommendation: a private repo under your
-    account with a release workflow; it also gives macOS signing a home later._
+    private?), or build on a Mac you have. User, 2026-11-22: "we should be able to build
+    in public". A public repo's standard runners (macOS included) are free. Still
+    needed: a yes to create it, the owner, and the repo name.
 
 Carried over from meeting-app (asked there 2026-11-22, not yet answered; mostly for the
 chapter: chair, Steering, bylaws). Quorum is question 4 above.
 
-12. **Which votes must be secret** under the bylaws (elections? discipline?)?
-13. **Ranked-choice elections**: needed, and which method? _Recommendation: not yet;
-    keep OpaVote or OpenSlides for contested officer elections until this has a track
-    record._
-14. **Abstentions**: recorded but not counted toward thresholds (Robert's Rules, as
-    built), and do tellers count them by hand? _Recommendation: yes to both, abstain
-    optional in hand counts._
-15. **Late arrivals during an open vote**: can someone credentialed after a vote opens
-    vote in it? _Recommendation: only through an attributed "admit to this vote" by an
-    officer, which adds them to the snapshot with one method._
-16. **Two-teller confirmation**: should a hand count need a second teller's matching
-    entry before it counts? _Recommendation: optional per meeting, off by default._
-17. **Sign-in email sender** for the Cloudflare host's magic links: chapter Fastmail
-    SMTP, a transactional service, or Cloudflare Email Sending? _Recommendation:
-    decide when it's deployed; development prints links to the console._
+12. **Which votes must be secret** (user, 2026-11-22: "Check bylaws"). Found so far
+    (amendment excerpts in Drive, not the consolidated text): officer and delegate
+    **elections are secret, online, preferential, open at least 72 hours**, counted
+    within 24 hours (Art. IV §1, as amended by the
+    [2026 BA for Election Compliance](https://docs.google.com/document/d/1vQkLug_FCxfNisyGFdmKAyzctg3IaCFcQwL5ttE_yXA/edit)).
+    Nothing else seen requires secrecy. Still need the full current bylaws.
+13. **Ranked-choice elections**: user, 2026-11-22: "Yes" (read as: needed). The bylaws
+    name the methods: proportional elections (Art. VI §1, competitive and
+    non-competitive) and **Condorcet** for Chair/Co-Chair (Art. VI §2, one co-chair must
+    not be a man). These are asynchronous 72-hour online ballots, not in-meeting votes:
+    a separate elections feature.
+14. ~~Abstentions~~ Answered 2026-11-22: "abstain votes are counted". Tellers count
+    abstentions by hand; whether they count toward a threshold is the rules set's
+    threshold basis.
+15. ~~Late arrivals~~ Answered 2026-11-22: "sounds good, or at least configurable". An
+    attributed officer "admit to this vote"; a rules-set setting.
+16. ~~Two tellers~~ Answered 2026-11-22: optional, off by default (rules-set setting).
+17. ~~Sign-in email sender~~ Answered 2026-11-22: "I'd rather move to registration
+    links and passkeys. no traditional password support". Replaces magic links on the
+    Cloudflare host; see Decisions.
 
 ## Things not to do
 
