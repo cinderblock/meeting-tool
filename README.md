@@ -4,7 +4,9 @@ A tool for running deliberative meetings in a room and on Zoom at once: a shared
 display, the progressive stack, ELMO, agenda timing, timers, and yes/no votes with
 results posted to Slack.
 
-**Status:** the speaking stack, agenda, timers and yes/no votes work. Ranked choice,
+**Status:** the speaking stack, agenda, timers, yes/no votes and slides work. Slides are
+PowerPoint decks with their transitions and animation builds, PDFs and pictures, stepped
+from the officer console or a presenter's phone. Ranked choice,
 roster import and the desktop shell are still to come. The plan, decisions and open questions are in
 [`plans/meeting-tool.md`](plans/meeting-tool.md). Read it before starting a session.
 
@@ -52,6 +54,32 @@ Server options:
 | `--insecure-lan`           | off         | Development only: plain HTTP to the LAN, binds `0.0.0.0`                            |
 | `--web <dir>`              | (built in)  | Serve a different build of the web app                                              |
 | `--version`                |             | Print the build's version and exit                                                  |
+
+### Slides
+
+On the officer console, **Slides → Add a deck…** takes a PowerPoint (`.pptx`), a PDF or a
+picture. The deck is prepared in that browser (PowerPoint decks are laid out with the
+fonts below, PDFs drawn page by page) and uploaded; **Present** puts it full-screen on the
+display, with PowerPoint's transitions and animations. **Next**, **Back** and **Go to…**
+step through builds and slides, and every screen follows, including one that joins late.
+Choose a **Presenter** to give a member the same controls, their speaker notes and a
+timer on their phone.
+
+- Fonts: PowerPoint's fonts can't be shipped, so text is drawn with stand-ins that keep
+  the same widths where one exists (Carlito for Calibri, Liberation for Arial and Times,
+  Caladea for Cambria). Aptos and Calibri Light have no such stand-in; the upload says
+  which fonts were replaced. `bun install` fetches them (`bun run fonts` by hand), checked
+  against pinned SHA-256s.
+- Not shown yet: charts, video and audio, shadows and other effects, EMF/WMF pictures,
+  Morph transitions (they fade), and word-by-word builds (they appear whole). The upload
+  lists what a deck uses that isn't drawn.
+- Deck files are kept beside the meetings (`data/decks/`). The room sees the slides; the
+  speaker notes go only to officers and the presenter, and the original file is kept for
+  re-preparing the deck later, never served.
+
+How it works, and what came from where (the slideshow engine is Collabora Online's):
+[`research/pptx-player.md`](research/pptx-player.md) and
+[`plans/pptx-player.md`](plans/pptx-player.md).
 
 ### On Cloudflare instead
 
@@ -117,9 +145,16 @@ meetings (`…\stable\data`).
 
 ```sh
 bun run dev          # server on :7790 with --watch, Vite on :7791 with live reload
-bun run check        # typecheck + format check + tests + layout tests
-bun run test:layout  # every page at projector, laptop and phone sizes, in headless Chrome
+bun run check          # typecheck + format check + tests + layout and slides tests
+bun run test:layout    # every page at projector, laptop and phone sizes, in headless Chrome
+bun run test:slides    # upload, present and step a deck across chair, display and phone
+bun run test:fidelity  # our render of each test deck slide against PowerPoint's own
 ```
+
+The slideshow engine and compiler have their own dev page: `bun run dev` in
+`packages/slideshow` (port 7795), and `bun dev/drive.ts` there steps through a deck in
+headless Chrome. `packages/pptx/test/decks/` holds the PowerPoint-made test decks and the
+scripts that make them.
 
 Use `http://localhost:7791/...` while developing. The layout tests need Chrome or
 Edge installed; screenshots of failures land in `apps/web/e2e/screenshots/`. Ports 7790/7791 stay clear of
@@ -132,6 +167,10 @@ Edge installed; screenshots of failures land in `apps/web/e2e/screenshots/`. Por
 ```
 packages/core   pure domain: types, commands (valibot schemas), decide, reduce,
                 speaking order, per-role views. No I/O; fully unit-tested.
+packages/pptx       PowerPoint → compiled deck: DrawingML rendered to SVG layers (HarfBuzz
+                    text as glyph outlines), animation timing for the engine
+packages/slideshow  the player: Collabora Online's slideshow engine (vendored, MPL-2.0) and
+                    the compiled-deck format and upload bundle
 apps/server     Bun.serve: HTTP + WebSocket, SQLite event logs, pairing and sessions
 apps/web        React + Vite: display, member, chair and host pages
 ```

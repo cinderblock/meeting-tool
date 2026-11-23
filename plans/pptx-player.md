@@ -1,6 +1,9 @@
 # PPTX player — plan
 
-Started 2026-11-22 (PST). Branch `slides-player-investigation` (worktree
+Started 2026-11-22 (PST). Status (2026-11-23): **built and working end to end on both
+hosts**: PowerPoint, PDF and picture decks upload from the officer console, play on the
+display with transitions and builds, and step from the console or a presenter's phone.
+Remaining work is the long tail (step 4). Branch `slides-player-investigation` (worktree
 `.t3/worktrees/meeting-tool/slides-player-investiga-…`). Research and sources:
 [`research/pptx-player.md`](../research/pptx-player.md). Read that first.
 
@@ -21,7 +24,15 @@ same player as one-layer-per-page decks.
 - License AGPL-3.0-or-later (master `283e306`). Ported LibreOffice/Collabora files keep
   their MPL-2.0 headers.
 - **Compiled deck is the seam.** `compile(source bytes, fonts) → CompiledDeck`
-  (`deck.json` + `layers/*.svg` + `media/*`). One real backend: PPTX. PDF/images later.
+  (`deck.json` + `layers/*.svg` + `media/*`). Backends: PPTX (`@meeting/pptx`), PDF and
+  pictures (`apps/web/src/lib/pageDeck.ts`, pdf.js).
+- **Decks are uploaded as one zip** (`@meeting/slideshow/bundle`) and stored by the host:
+  `data/decks/<meeting>/<deck>/` on the server, R2 (`DECKS`) on Cloudflare. Public: layers
+  and media. Notes: officers and the deck's presenter. The original: stored, never served.
+- **The meeting owns the position.** `display.presentation` = (deck, slide, step, last
+  trigger); `presentation.step/goto/trigger` come from officers or the deck's presenter.
+  Screens converge on it (`Player.show`): one step forward animates once the engine is
+  idle, back rewinds, anything else jumps. PowerPoint's timed auto-advance is off.
 - **Collabora's engine is vendored verbatim**, not rewritten: the needed files from
   `browser/src/slideshow/` copied unchanged, pinned to an upstream commit, and joined into
   one ES module at build time in Collabora's own `Makefile.am` order (they ship it the same
@@ -52,20 +63,17 @@ same player as one-layer-per-page decks.
 0. [x] **Engine spike**: vendor the engine; build the module; stub layers (boxes per
        shape); play the test deck's timing JSON in a browser; next/prev/jump/trigger.
        Two-screen sync moved to step 3 (it is `Player.show(position)` over our socket).
-1. [ ] **Static compiler** (current): tier 1 in the research doc + fidelity harness against
-       PowerPoint's PNGs.
-       - [x] Geometry: 187 presets + custom (delegated, merged `bee8b20`)
-       - [x] Fonts: pinned, checksummed fetch; substitutes; HarfBuzz (`341e6d4`)
-       - [x] Colours, fills, outlines, text cascade and layout, glyph outlines (`ef90a12`)
-       - [x] Compile in the browser: `pptxCompiler()` Vite plugin, `/fonts/` (`4e14700`)
-       - [ ] Tables (current), SmartArt fallback drawing, OLE/equation fallback pictures
-       - [ ] Fidelity harness + more PowerPoint-made decks (delegated:
-             [thread](t3-thread://v2/ab3781d7-a1dd-4bbb-b3e9-6331e19b7569/thread:delegated-task:command%3Amcp%3A13dfca81-5b4e-493f-86ae-dbb8a21d63ce%3Adelegate-task%3Aaaa85669-4599-4a54-98a7-d1e371a7f871))
-       - [ ] Embedded fonts (obfuscated .fntdata), effects (shadow), EMF/WMF pictures
-2. [ ] Motion: full timing conversion, per-paragraph layers, transitions incl. Morph.
-3. [ ] Meeting integration: upload, decks on agenda items, display, presenter remote,
-       chair takeover, sync over the WebSocket, both hosts.
-4. [ ] Long tail, by what real decks use.
+1. [x] **Static compiler**: tier 1 in the research doc + fidelity harness against
+       PowerPoint's PNGs. Mean mismatch 2.4 % over 72 slides (shapes 0.4, text 1.0,
+       themes 0.7, tables 0.5, fills 9.6, nearly all of it the pattern slide). - [x] Geometry: 187 presets + custom (delegated, merged `bee8b20`) - [x] Fonts: pinned, checksummed fetch; substitutes; HarfBuzz (`341e6d4`) - [x] Colours, fills, outlines, text cascade and layout, glyph outlines (`ef90a12`) - [x] Compile in the browser: `pptxCompiler()` Vite plugin, `/fonts/` (`4e14700`) - [x] Tables (`053906c`, `6145a48`), SmartArt drawings (`053906c`) - [x] Gradients and tiles measured from PowerPoint's renders (`6145a48`) - [x] Fidelity harness + 6 PowerPoint-made decks (delegated, merged `c6845f2`:
+       [thread](t3-thread://v2/ab3781d7-a1dd-4bbb-b3e9-6331e19b7569/thread:delegated-task:command%3Amcp%3A13dfca81-5b4e-493f-86ae-dbb8a21d63ce%3Adelegate-task%3Aaaa85669-4599-4a54-98a7-d1e371a7f871))
+2. [x] Motion: timing conversion, per-paragraph layers, transitions (LibreOffice's table),
+       theme colours in colour animations (`053906c`). Morph plays as a fade (see 4).
+3. [x] Meeting integration: core (`d25c43b`), server (`5970c54`), web (`7269944`), cloud
+       (`02d6103`), PDFs and pictures (`ab60cc9`). `bun run test:slides` covers upload,
+       present, step from the console and a phone, a late-joining screen, and a PDF.
+4. [ ] **Long tail** (current), by what real decks use. In rough order of value: - [ ] Real chapter decks through `test:fidelity` (open question 1) - [ ] Embedded fonts (obfuscated `.fntdata`, `p:embeddedFontLst`) - [ ] Effects: outer shadow first (themes' effect styles, table backgrounds) - [ ] EMF/WMF pictures (OLE previews, old clip art) - [ ] Charts from their cached values - [ ] Morph (Collabora's vector path: MorphMatcher/SlideMorph need per-object
+       primitives, which the compiler would send) - [ ] Builds by word or letter (Collabora plays the whole target at once) - [ ] Video and audio (VideoRenderer is vendored; needs the media layer info) - [ ] Pattern fills as PowerPoint's exact 8×8 bitmaps (measure from its renders) - [ ] Calibri Light: a lighter stand-in, or synthesized from Carlito - [ ] Hyperlinks and action buttons; a trigger's effect on a late-joining screen
 
 ## Findings / gotchas
 
@@ -108,8 +116,20 @@ same player as one-layer-per-page decks.
   bare `<a:normAutofit/>`. Stored `fontScale` coverage must come from real decks.
 - `PageSetup.SlideSize = ppSlideSizeOnScreen16x9` after `Presentations.Add` scales the
   master's text by 75 % (body 21 pt, text box 13.5 pt).
-- The stub renderer's text is invisible in the fidelity renders (EMU font sizes, the
-  Chrome quirk above), so text slides score low only because they're mostly white.
+- **PowerPoint blends gradients in linear light** (gamma 2.2). Fitted from fills.pptx
+  slide 7: the centre of a light-to-dark ramp sits 0.34 of the way in sRGB terms, and the
+  model predicts 0.342. Chrome ignores SVG `color-interpolation`, so stops are added.
+- **A scaled linear gradient** is defined on the unit square and stretched with the shape,
+  with a ramp of length 1 through the centre (fit: 60.9° for `ang` 60°, offset −0.21),
+  so corners clamp. `path="rect"` gradients are rectangular rings (four ramps).
+- **Tiles** are the picture at its own DPI (PNG `pHYs`, JFIF), times `sx`/`sy`.
+- **Table styles keep their shared fill in `a:tblBg`**, not in `wholeTbl`.
+- **A click on a busy engine only finishes what's playing** (a transition, an effect): a
+  screen that turned each position change into one click fell a build behind. The player
+  converges on the target instead (caught by `test:slides`).
+- **pdf.js detaches the buffer it's given** (it transfers it to its worker); pass a copy.
+- A Worker holds an upload and its unpacked files at once, so Cloudflare caps decks at
+  40 MB; the meeting computer takes 300 MB.
 
 ## Progress
 
@@ -121,12 +141,19 @@ same player as one-layer-per-page decks.
       hide, the motion path moves, back/jump/trigger work.
 - [x] Fidelity harness: deck generators `test/decks/make-*.ps1` (text, shapes, fills,
       pictures, tables, themes: 66 slides), `bun run test:fidelity` (`test/fidelity/`),
-      baseline from the stub (mean tolerant 16.07 %).
+      baseline from the stub (mean tolerant 16.07 %), now 2.4 % with the real renderer.
+- [x] Phases 1–3 (commits above). `bun run check` passes: typecheck, 117 unit tests, 23
+      layout tests and the slides e2e. The cloud smoke test passes with decks.
 
 ## Open questions
 
 1. Test corpus: 3–5 real chapter decks with filler content (asked 2026-11-22). Not a
    blocker; the made-up decks carry the work until then.
+2. **Merging to master**: the branch is ready for review. Merge it when you're happy?
+   _Recommendation: yes. It changes no existing behaviour beyond the new Slides panel
+   and the display's slides layout._
+3. **Cloudflare R2**: deploying the Cloudflare host with slides needs an R2 bucket
+   (`meeting-decks`) on the account. Your call when the host is deployed.
 
 ## Things not to do
 

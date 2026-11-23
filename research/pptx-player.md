@@ -1,5 +1,8 @@
 # A PowerPoint player in the browser: what it takes
 
+_Since built, as recommended here: [`plans/pptx-player.md`](../plans/pptx-player.md)
+has what was done, what was learned, and what's left._
+
 Researched 2026-11-22 (evening, PST). The question: can the meeting tool play `.pptx` decks
 itself, in the browser, with real transitions and animation builds, stepped from the
 presenter's phone and in sync on every screen, on both the meeting computer and the
