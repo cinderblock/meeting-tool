@@ -1,0 +1,13 @@
+{
+  "name": "pptx-player-prototype",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "inspect": "bun inspect.ts"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "^0.9.8",
+    "fflate": "^0.8.2"
+  }
+}

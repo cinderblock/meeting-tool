@@ -233,6 +233,11 @@ from app votes and summed into the total, so the combined number is always expla
   presenter advances from their own phone, the chair can take control, and a
   presentation timer runs on the display. Decks attach to agenda items. OpenSlides
   projects only PDF and images and has no presenter remote.
+  _Investigated 2026-11-22: playing PPTX ourselves, with builds and transitions, in
+  the browser on both hosts. Feasible by compiling decks in TypeScript and porting
+  Collabora Online's MPL-2.0 slideshow engine; see
+  [`research/pptx-player.md`](../research/pptx-player.md) (phases, risks, open
+  questions). Not started; PDF stays the path until it is._
 - **Breakouts**: groups, a timer, and a "return to main room" broadcast. Zoom integration
   comes later (see findings).
 
@@ -573,6 +578,8 @@ here officers are chair or facilitator, and any officer enters hand counts).
 - [x] OpenSlides deep-dive: adopters, codebase, NTC forks, feature coverage
       (`research/openslides.md`)
 - [x] Checked OpenSlides slide handling and its import/export formats (`research/openslides.md`)
+- [x] PPTX player investigation (2026-11-22): prior art, approach, a timing-tree
+      prototype and a PowerPoint-made test deck (`research/pptx-player.md`)
 - [x] Q1 answered: roll our own, SV DSA only
 - [x] Phase 1: foundations. Core domain (`b294afa`), server (`093c2b0`), web app (`65a53fc`).
       34 tests: core rules plus server end-to-end over real HTTP and WebSockets.
