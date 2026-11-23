@@ -3,7 +3,10 @@
 # build-by-paragraph, entrance/emphasis/exit, a motion path, with/after-previous timing,
 # a click trigger, autofit text, and Fade/Push/Wipe/Morph transitions.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File make-test-deck.ps1 -Out ..\fixtures
+#   powershell -NoProfile -ExecutionPolicy Bypass -File make-basics.ps1 -Out .
+#
+# Unlike the newer make-*.ps1 (see common.ps1), its reference PNGs are 1920 x 1080 and
+# come from PowerPoint's PNG export, which dithers to a 256-colour palette.
 #
 # PowerPoint must not already be running: COM would attach to the user's instance.
 param([Parameter(Mandatory)][string]$Out)
@@ -82,12 +85,12 @@ try {
   $c2.Fill.ForeColor.RGB = 0x30A050
   $s2.SlideShowTransition.EntryEffect = $ppEffectMorphByObject
 
-  $pptx = Join-Path $Out 'test-deck.pptx'
+  $pptx = Join-Path $Out 'basics.pptx'
   if (Test-Path $pptx) { Remove-Item $pptx }
   $pres.SaveAs($pptx, 24) # ppSaveAsOpenXMLPresentation
   $n = $pres.Slides.Count
   foreach ($i in 1..$n) {
-    $pres.Slides($i).Export((Join-Path $Out "test-deck-$i.png"), 'PNG', 1920, 1080)
+    $pres.Slides($i).Export((Join-Path $Out "basics-$i.png"), 'PNG', 1920, 1080)
   }
   $pres.Close()
   "Wrote $pptx and $n PNGs"

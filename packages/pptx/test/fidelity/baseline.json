@@ -1,0 +1,304 @@
+{
+  "basics": {
+    "1": {
+      "exact": 0.38,
+      "tolerant": 0.22
+    },
+    "2": {
+      "exact": 0.58,
+      "tolerant": 0.4
+    },
+    "3": {
+      "exact": 0.7,
+      "tolerant": 0.51
+    },
+    "4": {
+      "exact": 0.37,
+      "tolerant": 0.08
+    },
+    "5": {
+      "exact": 0.08,
+      "tolerant": 0.04
+    },
+    "6": {
+      "exact": 0.09,
+      "tolerant": 0.04
+    }
+  },
+  "fills": {
+    "1": {
+      "exact": 0.75,
+      "tolerant": 0.44
+    },
+    "2": {
+      "exact": 12.76,
+      "tolerant": 11.56
+    },
+    "3": {
+      "exact": 8.62,
+      "tolerant": 5.82
+    },
+    "4": {
+      "exact": 12.48,
+      "tolerant": 11.37
+    },
+    "5": {
+      "exact": 0.73,
+      "tolerant": 0.52
+    },
+    "6": {
+      "exact": 1.34,
+      "tolerant": 0.59
+    },
+    "7": {
+      "exact": 47.38,
+      "tolerant": 41.76
+    },
+    "8": {
+      "exact": 16.42,
+      "tolerant": 12.26
+    },
+    "9": {
+      "exact": 0.23,
+      "tolerant": 0.05
+    },
+    "10": {
+      "exact": 45.63,
+      "tolerant": 45.05
+    },
+    "11": {
+      "exact": 99.39,
+      "tolerant": 99.3
+    },
+    "12": {
+      "exact": 0.57,
+      "tolerant": 0.36
+    }
+  },
+  "pictures": {
+    "1": {
+      "exact": 6.28,
+      "tolerant": 5.79
+    },
+    "2": {
+      "exact": 1.51,
+      "tolerant": 0.45
+    },
+    "3": {
+      "exact": 3.59,
+      "tolerant": 0.8
+    },
+    "4": {
+      "exact": 12.42,
+      "tolerant": 11.55
+    }
+  },
+  "shapes": {
+    "1": {
+      "exact": 0.9,
+      "tolerant": 0.27
+    },
+    "2": {
+      "exact": 1.31,
+      "tolerant": 0.4
+    },
+    "3": {
+      "exact": 1.71,
+      "tolerant": 0.44
+    },
+    "4": {
+      "exact": 1.48,
+      "tolerant": 0.49
+    },
+    "5": {
+      "exact": 1.12,
+      "tolerant": 0.33
+    },
+    "6": {
+      "exact": 0.66,
+      "tolerant": 0.19
+    },
+    "7": {
+      "exact": 0.22,
+      "tolerant": 0.09
+    },
+    "8": {
+      "exact": 0.71,
+      "tolerant": 0.45
+    },
+    "9": {
+      "exact": 0.3,
+      "tolerant": 0.09
+    },
+    "10": {
+      "exact": 0.81,
+      "tolerant": 0.36
+    },
+    "11": {
+      "exact": 1.52,
+      "tolerant": 1.03
+    },
+    "12": {
+      "exact": 1.04,
+      "tolerant": 0.73
+    },
+    "13": {
+      "exact": 0.59,
+      "tolerant": 0.16
+    }
+  },
+  "tables": {
+    "1": {
+      "exact": 0.87,
+      "tolerant": 0.26
+    },
+    "2": {
+      "exact": 1.13,
+      "tolerant": 0.6
+    },
+    "3": {
+      "exact": 21.46,
+      "tolerant": 21.08
+    },
+    "4": {
+      "exact": 0.37,
+      "tolerant": 0.1
+    },
+    "5": {
+      "exact": 0.5,
+      "tolerant": 0.04
+    },
+    "6": {
+      "exact": 1.35,
+      "tolerant": 0.87
+    },
+    "7": {
+      "exact": 0.83,
+      "tolerant": 0.57
+    }
+  },
+  "text": {
+    "1": {
+      "exact": 0.52,
+      "tolerant": 0.23
+    },
+    "2": {
+      "exact": 0.53,
+      "tolerant": 0.11
+    },
+    "3": {
+      "exact": 1.84,
+      "tolerant": 0.83
+    },
+    "4": {
+      "exact": 3.8,
+      "tolerant": 1.25
+    },
+    "5": {
+      "exact": 2.35,
+      "tolerant": 1.13
+    },
+    "6": {
+      "exact": 0.96,
+      "tolerant": 0.51
+    },
+    "7": {
+      "exact": 1.62,
+      "tolerant": 1.08
+    },
+    "8": {
+      "exact": 1.18,
+      "tolerant": 0.51
+    },
+    "9": {
+      "exact": 2.82,
+      "tolerant": 0.68
+    },
+    "10": {
+      "exact": 2.77,
+      "tolerant": 0.7
+    },
+    "11": {
+      "exact": 1.67,
+      "tolerant": 0.95
+    },
+    "12": {
+      "exact": 1.93,
+      "tolerant": 0.47
+    },
+    "13": {
+      "exact": 3.15,
+      "tolerant": 1.27
+    },
+    "14": {
+      "exact": 1.64,
+      "tolerant": 1.41
+    },
+    "15": {
+      "exact": 3.75,
+      "tolerant": 2.53
+    },
+    "16": {
+      "exact": 3.9,
+      "tolerant": 1.53
+    },
+    "17": {
+      "exact": 3.22,
+      "tolerant": 1.76
+    },
+    "18": {
+      "exact": 1.35,
+      "tolerant": 0.89
+    },
+    "19": {
+      "exact": 1.63,
+      "tolerant": 1.03
+    },
+    "20": {
+      "exact": 2.17,
+      "tolerant": 1.67
+    }
+  },
+  "themes": {
+    "1": {
+      "exact": 0.39,
+      "tolerant": 0.2
+    },
+    "2": {
+      "exact": 0.66,
+      "tolerant": 0.25
+    },
+    "3": {
+      "exact": 0.85,
+      "tolerant": 0.56
+    },
+    "4": {
+      "exact": 1.14,
+      "tolerant": 0.64
+    },
+    "5": {
+      "exact": 1.05,
+      "tolerant": 0.9
+    },
+    "6": {
+      "exact": 1.96,
+      "tolerant": 1.65
+    },
+    "7": {
+      "exact": 1.62,
+      "tolerant": 1.32
+    },
+    "8": {
+      "exact": 0.81,
+      "tolerant": 0.4
+    },
+    "9": {
+      "exact": 3.95,
+      "tolerant": 0.65
+    },
+    "10": {
+      "exact": 3.7,
+      "tolerant": 0.85
+    }
+  }
+}
