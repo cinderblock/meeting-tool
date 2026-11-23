@@ -149,9 +149,7 @@ same player as one-layer-per-page decks.
 
 1. Test corpus: 3–5 real chapter decks with filler content (asked 2026-11-22). Not a
    blocker; the made-up decks carry the work until then.
-2. **Merging to master**: the branch is ready for review. Merge it when you're happy?
-   _Recommendation: yes. It changes no existing behaviour beyond the new Slides panel
-   and the display's slides layout._
+2. ~~Merging to master~~ Answered 2026-11-23: yes; merged (`2acfd7a`).
 3. **Cloudflare R2**: deploying the Cloudflare host with slides needs an R2 bucket
    (`meeting-decks`) on the account. Your call when the host is deployed.
 
