@@ -38,6 +38,7 @@
       "name": "@meeting/server",
       "dependencies": {
         "@meeting/core": "workspace:*",
+        "@meeting/slideshow": "workspace:*",
         "valibot": "^1.5.0",
       },
     },
@@ -82,6 +83,7 @@
     "packages/slideshow": {
       "name": "@meeting/slideshow",
       "dependencies": {
+        "fflate": "^0.8.3",
         "gl-matrix": "^3.4.4",
       },
       "devDependencies": {

@@ -11,6 +11,8 @@ import type {
   ScreensInfo,
   SlackStatus,
 } from "@meeting/core";
+import { MAX_BUNDLE_BYTES } from "@meeting/slideshow/bundle";
+import { DeckFiles } from "./decks.ts";
 import { HostDb } from "./hostdb.ts";
 import { Hub, type SocketData } from "./hub.ts";
 import {
@@ -22,6 +24,7 @@ import {
   RateLimiter,
 } from "./net.ts";
 import { isSlackWebhook, postToSlack, voteResultMessage } from "./slack.ts";
+import { newId } from "./tokens.ts";
 import { TunnelManager, type TunnelOptions } from "./tunnel.ts";
 import type { WebAssets } from "./web.ts";
 
@@ -155,10 +158,13 @@ export function startServer(options: ServerOptions) {
     if (!result.ok) console.warn(`Slack: ${result.error}`);
   };
 
+  const decks = new DeckFiles(join(options.dataDir, "decks"));
+
   const hub = new Hub(host, join(options.dataDir, "meetings"), {
     publicInfo,
     onEvents(events, state) {
       for (const e of events) {
+        if (e.type === "deck.removed") decks.remove(state.id, e.deckId);
         const corrected = e.type === "vote.result_revised";
         const vote =
           e.type === "vote.closed" || corrected ? state.votes[e.voteId] : null;
@@ -317,6 +323,70 @@ export function startServer(options: ServerOptions) {
       const { title } = await body(req, TitleSchema);
       hub.newMeeting(title);
       return json({ id: hub.state.id });
+    }
+
+    // ------------------------------------------------------- slide decks
+    if (path === "/api/decks" && method === "POST") {
+      const device = officer(req);
+      const length = Number(req.headers.get("content-length") ?? 0);
+      if (length > MAX_BUNDLE_BYTES)
+        return fail("That deck is too large.", 413);
+      const bytes = new Uint8Array(await req.arrayBuffer());
+      const meetingId = hub.state.id;
+      const deckId = newId();
+      let unpacked;
+      try {
+        unpacked = decks.store(meetingId, deckId, bytes);
+      } catch (e) {
+        return fail((e as Error).message, 400);
+      }
+      const result = hub.dispatch(
+        {
+          kind: "officer",
+          deviceId: device.id,
+          name: device.name,
+          role: device.role,
+        },
+        {
+          type: "deck.add",
+          deckId,
+          title: unpacked.meta.title,
+          fileName: unpacked.meta.fileName,
+          itemId: unpacked.meta.itemId,
+          slides: unpacked.slides,
+        },
+      );
+      if (!result.ok) {
+        decks.remove(meetingId, deckId);
+        return fail(result.error, 409);
+      }
+      return json({ deckId });
+    }
+    const deckFile = /^\/api\/decks\/([\w-]{1,64})\/(.+)$/.exec(path);
+    if (deckFile && method === "GET") {
+      const [, deckId, file] = deckFile;
+      const deck = hub.state.decks[deckId!];
+      if (!deck) return fail("No such deck.", 404);
+      if (file === "notes") {
+        // Speaker notes: officers, and the member presenting this deck.
+        const token =
+          req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? null;
+        const { viewer } = hub.authenticate(token);
+        const allowed =
+          viewer.kind === "officer" ||
+          (viewer.kind === "member" &&
+            viewer.participantId === deck.presenterId);
+        if (!allowed)
+          return fail(
+            "Only officers and the presenter can see the notes.",
+            403,
+          );
+        return decks.notes(hub.state.id, deck.id) ?? fail("No notes.", 404);
+      }
+      return (
+        decks.serve(hub.state.id, deck.id, decodeURIComponent(file!)) ??
+        fail("Not found.", 404)
+      );
     }
 
     if (path === "/api/meetings/active/log" && method === "GET") {
@@ -495,6 +565,8 @@ export function startServer(options: ServerOptions) {
   const server = Bun.serve<SocketData>({
     port: options.port,
     hostname: options.hostname,
+    // Deck uploads (compiled in the browser, zipped) can be large.
+    maxRequestBodySize: MAX_BUNDLE_BYTES,
     async fetch(req, server) {
       try {
         return await route(req, server);

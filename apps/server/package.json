@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@meeting/core": "workspace:*",
+    "@meeting/slideshow": "workspace:*",
     "valibot": "^1.5.0"
   }
 }
