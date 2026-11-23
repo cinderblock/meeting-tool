@@ -172,3 +172,25 @@ export function deckFileType(path: string): string {
       return "application/octet-stream";
   }
 }
+
+/**
+ * The files a host stores: the public deck.json has no speaker notes (layers are shown
+ * to the room; notes are the presenter's), which go to notes.json for officers and the
+ * deck's presenter. The original file (source/) is stored but never served.
+ */
+export function filesToStore(unpacked: UnpackedDeck): Map<string, Uint8Array> {
+  const files = new Map(unpacked.files);
+  const notes = unpacked.deck.slides.map((s) => s.notes ?? "");
+  const publicDeck = {
+    ...unpacked.deck,
+    slides: unpacked.deck.slides.map((s) => ({ ...s, notes: "" })),
+  };
+  files.set("deck.json", strToU8(JSON.stringify(publicDeck)));
+  files.set("notes.json", strToU8(JSON.stringify(notes)));
+  return files;
+}
+
+/** Whether a stored deck file may be served to anyone (not notes, not the original). */
+export function isPublicDeckFile(path: string): boolean {
+  return safePath(path) && !path.startsWith("source/");
+}

@@ -4,7 +4,8 @@ import { mkdirSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import {
   deckFileType,
-  safePath,
+  filesToStore,
+  isPublicDeckFile,
   unpackDeck,
   type UnpackedDeck,
 } from "@meeting/slideshow/bundle";
@@ -26,7 +27,7 @@ export class DeckFiles {
     const unpacked = unpackDeck(bundle);
     const dir = this.dir(meetingId, deckId);
     if (existsSync(dir)) throw new Error("That deck already exists.");
-    const files = splitNotes(unpacked);
+    const files = filesToStore(unpacked);
     try {
       for (const [path, data] of files) {
         const target = join(dir, ...path.split("/"));
@@ -51,7 +52,7 @@ export class DeckFiles {
    * media. Deck files never change, so they cache forever.
    */
   serve(meetingId: Id, deckId: Id, path: string): Response | null {
-    if (!safePath(path) || path.startsWith("source/")) return null;
+    if (!isPublicDeckFile(path)) return null;
     return this.file(meetingId, deckId, path);
   }
 
@@ -78,17 +79,4 @@ export class DeckFiles {
       },
     });
   }
-}
-
-/** The public deck.json has no speaker notes; they go to notes.json. */
-function splitNotes(unpacked: UnpackedDeck): Map<string, Uint8Array> {
-  const files = new Map(unpacked.files);
-  const notes = unpacked.deck.slides.map((s) => s.notes ?? "");
-  const publicDeck = {
-    ...unpacked.deck,
-    slides: unpacked.deck.slides.map((s) => ({ ...s, notes: "" })),
-  };
-  files.set("deck.json", new TextEncoder().encode(JSON.stringify(publicDeck)));
-  files.set("notes.json", new TextEncoder().encode(JSON.stringify(notes)));
-  return files;
 }

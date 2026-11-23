@@ -48,6 +48,10 @@
     },
   ],
 
+  // Slide decks' files (compiled in the uploading browser). Local only, like the rest:
+  // a deployment needs the bucket created on the account, which is the user's call.
+  "r2_buckets": [{ "binding": "DECKS", "bucket_name": "meeting-decks" }],
+
   "durable_objects": {
     "bindings": [{ "name": "MEETING", "class_name": "MeetingDO" }],
   },

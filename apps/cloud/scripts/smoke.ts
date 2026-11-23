@@ -10,6 +10,8 @@
  *   bun run smoke            (in apps/cloud)
  */
 import { spawn, spawnSync } from "node:child_process";
+import { packDeck } from "@meeting/slideshow/bundle";
+import { DECK_FORMAT } from "@meeting/slideshow/format";
 import type {
   CloudMeeting,
   Command,
@@ -464,6 +466,95 @@ try {
       })
     ).status === 403,
     "a facilitator can't download it",
+  );
+
+  // Slide decks: uploaded as a bundle, files in R2, notes for officers only.
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>';
+  const bundle = packDeck(
+    { title: "Smoke deck", fileName: "smoke.pptx", itemId: null },
+    {
+      format: DECK_FORMAT,
+      compiler: "smoke",
+      width: 9144000,
+      height: 5143500,
+      slides: [1, 2].map((n) => ({
+        id: `slide${n}`,
+        name: `Slide ${n}`,
+        hidden: false,
+        notes: n === 1 ? "A private note" : "",
+        master: "m1",
+        showMasterShapes: true,
+        background: { color: "#FFFFFF" },
+        layers: [{ kind: "static" as const, file: `layers/s${n}.svg` }],
+        steps: n,
+        triggers: [],
+      })),
+      masters: { m1: { layers: [] } },
+      fonts: [],
+      warnings: [],
+    },
+    new Map([
+      ["layers/s1.svg", svg],
+      ["layers/s2.svg", svg],
+    ]),
+    { name: "smoke.pptx", bytes: new Uint8Array([1, 2, 3]) },
+  );
+  const upload = await fetch(`${BASE}/m/${id}/api/decks`, {
+    method: "POST",
+    headers: {
+      origin: ORIGIN,
+      "content-type": "application/zip",
+      authorization: `Bearer ${chairPair.data.token}`,
+    },
+    body: bundle as Uint8Array<ArrayBuffer>,
+  });
+  const { deckId } = (await upload.json()) as { deckId: string };
+  check(upload.status === 200 && deckId, "an officer uploads a deck");
+  await display.until("sees the deck", (v) => v.decks.length === 1);
+  const deckJson = await fetch(`${BASE}/m/${id}/api/decks/${deckId}/deck.json`);
+  const publicDeck = (await deckJson.json()) as { slides: { notes: string }[] };
+  check(
+    deckJson.status === 200 && publicDeck.slides[0]!.notes === "",
+    "anyone gets deck.json, without notes",
+  );
+  check(
+    (
+      await fetch(`${BASE}/m/${id}/api/decks/${deckId}/layers/s1.svg`)
+    ).headers.get("content-type") === "image/svg+xml",
+    "anyone gets its layers, from R2",
+  );
+  check(
+    (await fetch(`${BASE}/m/${id}/api/decks/${deckId}/notes`)).status === 403,
+    "notes need an officer or the presenter",
+  );
+  const notes = await fetch(`${BASE}/m/${id}/api/decks/${deckId}/notes`, {
+    headers: { authorization: `Bearer ${chairPair.data.token}` },
+  });
+  check(
+    ((await notes.json()) as string[])[0] === "A private note",
+    "the chair reads the notes",
+  );
+  check(
+    (await fetch(`${BASE}/m/${id}/api/decks/${deckId}/source/smoke.pptx`))
+      .status === 404,
+    "the original file isn't served",
+  );
+  await chair.ok({ type: "presentation.start", deckId });
+  await chair.ok({ type: "presentation.step", direction: "next" });
+  await display.until(
+    "follows the presentation",
+    (v) => v.display.presentation?.step === 1,
+  );
+  await chair.ok({ type: "deck.remove", deckId });
+  await display.until(
+    "sees the deck go",
+    (v) => v.decks.length === 0 && v.display.presentation === null,
+  );
+  await new Promise((r) => setTimeout(r, 500));
+  check(
+    (await fetch(`${BASE}/m/${id}/api/decks/${deckId}/deck.json`)).status ===
+      404,
+    "a removed deck's files are gone",
   );
 
   // Removing people.

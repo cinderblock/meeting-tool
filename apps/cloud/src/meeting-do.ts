@@ -3,6 +3,7 @@ import {
   MeetingEngine,
   type Actor,
   type ClientMessage,
+  type DeckSlideInfo,
   type JoinRequest,
   type JoinResponse,
   type MeetingEvent,
@@ -191,6 +192,46 @@ export class MeetingDO extends DurableObject<Env> {
     return { ok: true, value: { token, participantId } };
   }
 
+  /**
+   * Records a deck whose files the worker has stored, as the officer whose token this is.
+   * Refused (and the worker removes the files) if the token isn't an officer's.
+   */
+  async addDeck(
+    token: string,
+    command: {
+      deckId: string;
+      title: string;
+      fileName: string;
+      itemId: string | null;
+      slides: DeckSlideInfo[];
+    },
+  ): Promise<Outcome<null>> {
+    const { viewer } = await this.authenticate(token);
+    if (viewer.kind !== "officer")
+      return { ok: false, error: "Only officers can add decks.", status: 403 };
+    const result = this.dispatch(viewer, { type: "deck.add", ...command });
+    if (!result.ok) return { ok: false, error: result.error, status: 409 };
+    return { ok: true, value: null };
+  }
+
+  /**
+   * Who may fetch a deck's files: `public` for anyone (layers, media), `notes` for its
+   * speaker notes. Null when the deck doesn't exist in this meeting.
+   */
+  async deckAccess(
+    deckId: string,
+    token: string | null,
+  ): Promise<{ notes: boolean } | null> {
+    const deck = this.meeting.state.decks[deckId];
+    if (!deck) return null;
+    const { viewer } = await this.authenticate(token);
+    return {
+      notes:
+        viewer.kind === "officer" ||
+        (viewer.kind === "member" && viewer.participantId === deck.presenterId),
+    };
+  }
+
   /** The full record, for a chair's device token; `null` for anyone else. */
   async record(token: string): Promise<MeetingExport | null> {
     const viewer = await this.authenticate(token);
@@ -293,6 +334,12 @@ export class MeetingDO extends DurableObject<Env> {
   }
 
   private afterEvent(e: MeetingEvent) {
+    if (e.type === "deck.removed") {
+      this.ctx.waitUntil(
+        removeDeckFiles(this.env.DECKS, this.meeting.state.id, e.deckId),
+      );
+      return;
+    }
     if (e.type !== "participant.removed") return;
     this.ctx.storage.sql.exec(
       "DELETE FROM member_token WHERE participant_id = ?",
@@ -410,4 +457,20 @@ function sendRaw(ws: WebSocket, text: string) {
     // A socket that closed mid-broadcast: that client resyncs when it reconnects.
     console.warn("Dropped a message to a closed socket", error);
   }
+}
+
+/** Deletes a deck's files from R2 (decks/<meeting>/<deck>/...). */
+export async function removeDeckFiles(
+  bucket: R2Bucket,
+  meetingId: string,
+  deckId: string,
+) {
+  const prefix = `decks/${meetingId}/${deckId}/`;
+  let cursor: string | undefined;
+  do {
+    const listed = await bucket.list({ prefix, cursor });
+    if (listed.objects.length)
+      await bucket.delete(listed.objects.map((o) => o.key));
+    cursor = listed.truncated ? listed.cursor : undefined;
+  } while (cursor);
 }

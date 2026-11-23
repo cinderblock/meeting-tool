@@ -9,7 +9,13 @@ import { drizzle } from "drizzle-orm/d1";
 import * as v from "valibot";
 import { createAuth, type Session } from "./auth.ts";
 import * as schema from "./db/schema.ts";
-import type { Account } from "./meeting-do.ts";
+import {
+  deckFileType,
+  filesToStore,
+  isPublicDeckFile,
+  unpackDeck,
+} from "@meeting/slideshow/bundle";
+import { removeDeckFiles, type Account } from "./meeting-do.ts";
 import { newId } from "./tokens.ts";
 
 export { MeetingDO } from "./meeting-do.ts";
@@ -279,6 +285,48 @@ async function route(req: Request, env: Env): Promise<Response> {
       return json(await meeting.pairAccount(me, role));
     }
 
+    if (rest === "/api/decks" && req.method === "POST") {
+      return json(await uploadDeck(req, env, meetingId, meeting));
+    }
+    const deckFile = rest.match(/^\/api\/decks\/([\w-]{1,64})\/(.+)$/);
+    if (deckFile && req.method === "GET") {
+      const deckId = deckFile[1]!;
+      const file = decodeURIComponent(deckFile[2]!);
+      const token =
+        req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? null;
+      const access = await meeting.deckAccess(deckId, token);
+      if (!access) throw new HttpError(404, "No such deck.");
+      const key =
+        file === "notes"
+          ? access.notes
+            ? "notes.json"
+            : null
+          : isPublicDeckFile(file)
+            ? file
+            : null;
+      if (!key)
+        throw new HttpError(
+          file === "notes" ? 403 : 404,
+          file === "notes"
+            ? "Only officers and the presenter can see the notes."
+            : "Not found.",
+        );
+      const object = await env.DECKS.get(`decks/${meetingId}/${deckId}/${key}`);
+      if (!object) throw new HttpError(404, "Not found.");
+      return new Response(object.body, {
+        headers: {
+          "content-type": deckFileType(key),
+          "cache-control":
+            key === "notes.json"
+              ? "private, no-store"
+              : "public, max-age=31536000, immutable",
+          "content-security-policy":
+            "default-src 'none'; img-src data:; style-src 'unsafe-inline'",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
+
     if (rest === "/api/meetings/active/log" && req.method === "GET") {
       const token =
         req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
@@ -303,3 +351,57 @@ async function route(req: Request, env: Env): Promise<Response> {
 function stub(env: Env, meetingId: string) {
   return env.MEETING.get(env.MEETING.idFromName(meetingId));
 }
+
+/**
+ * A deck compiled in an officer's browser: checked, unpacked into R2 under
+ * decks/<meeting>/<deck>/, then recorded by the meeting as that officer. A Worker has
+ * about 128 MB of memory and holds the upload and its unpacked files at once, so decks
+ * here are capped well below the meeting computer's limit.
+ */
+async function uploadDeck(
+  req: Request,
+  env: Env,
+  meetingId: string,
+  meeting: ReturnType<typeof stub>,
+): Promise<{ deckId: string }> {
+  const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
+  if (!token) throw new HttpError(401, "Pair this device first.");
+  const length = Number(req.headers.get("content-length") ?? 0);
+  if (length > CLOUD_MAX_DECK_BYTES)
+    throw new HttpError(
+      413,
+      "That deck is too large for this host (40 MB at most).",
+    );
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  if (bytes.length > CLOUD_MAX_DECK_BYTES)
+    throw new HttpError(
+      413,
+      "That deck is too large for this host (40 MB at most).",
+    );
+  let unpacked;
+  try {
+    unpacked = unpackDeck(bytes);
+  } catch (e) {
+    throw new HttpError(400, (e as Error).message);
+  }
+  const deckId = newId();
+  const prefix = `decks/${meetingId}/${deckId}/`;
+  for (const [path, data] of filesToStore(unpacked))
+    await env.DECKS.put(prefix + path, data, {
+      httpMetadata: { contentType: deckFileType(path) },
+    });
+  const result = await meeting.addDeck(token, {
+    deckId,
+    title: unpacked.meta.title,
+    fileName: unpacked.meta.fileName,
+    itemId: unpacked.meta.itemId,
+    slides: unpacked.slides,
+  });
+  if (!result.ok) {
+    await removeDeckFiles(env.DECKS, meetingId, deckId);
+    throw new HttpError(result.status, result.error);
+  }
+  return { deckId };
+}
+
+const CLOUD_MAX_DECK_BYTES = 40 * 1024 * 1024;
