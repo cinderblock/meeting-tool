@@ -97,9 +97,9 @@ export function listStyles(
     pushIf(out, path(txStyles, "p:bodyStyle"));
   // Inherited placeholders: farthest (master) first.
   for (const sp of [...shape.inherited].reverse())
-    pushIf(out, path(sp, "p:txBody", "a:lstStyle"));
-  pushIf(out, path(shape.el, "p:txBody", "a:lstStyle"));
-  return { styles: out, fontRef: path(shape.el, "p:style", "a:fontRef") };
+    pushIf(out, path(sp, "s:txBody", "a:lstStyle"));
+  pushIf(out, path(shape.el, "s:txBody", "a:lstStyle"));
+  return { styles: out, fontRef: path(shape.el, "s:style", "a:fontRef") };
 }
 
 function pushIf(list: Element[], e: Element | undefined) {

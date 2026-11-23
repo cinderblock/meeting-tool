@@ -15,9 +15,9 @@ export const NS = {
   a14: "http://schemas.microsoft.com/office/drawing/2010/main",
   asvg: "http://schemas.microsoft.com/office/drawing/2016/SVG/main",
   dsp: "http://schemas.microsoft.com/office/drawing/2008/diagram",
+  dgm: "http://schemas.openxmlformats.org/drawingml/2006/diagram",
   c: "http://schemas.openxmlformats.org/drawingml/2006/chart",
 };
-export type Prefix = keyof typeof NS;
 
 /** Extension namespaces whose mc:Choice branches we read (by their prefix in Requires). */
 const understood = new Set(["p14", "p15", "p159", "a14", "a16", "asvg"]);
@@ -131,8 +131,14 @@ function pickAlternate(ac: Element): Element | undefined {
   return fallback;
 }
 
+/** "s" stands for either shape namespace: PresentationML (p:) or a SmartArt drawing (dsp:). */
+export type Prefix = keyof typeof NS | "s";
+
 function is(e: Element, prefix: Prefix, name: string) {
-  return e.localName === name && e.namespaceURI === NS[prefix];
+  if (e.localName !== name) return false;
+  if (prefix === "s")
+    return e.namespaceURI === NS.p || e.namespaceURI === NS.dsp;
+  return e.namespaceURI === NS[prefix];
 }
 
 export function children(

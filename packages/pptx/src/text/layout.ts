@@ -61,8 +61,10 @@ export interface LaidParagraph {
 
 export interface TextLayout {
   paragraphs: LaidParagraph[];
-  /** Text clipped to the body when it overflows? (Never: PowerPoint lets it overflow.) */
+  /** Taller than the body (PowerPoint lets it overflow; nothing is clipped). */
   overflow: boolean;
+  /** Height of all the text, insets excluded. */
+  height: number;
 }
 
 export interface BodyProps {
@@ -84,8 +86,8 @@ export interface BodyProps {
 /** a:bodyPr through the placeholder chain: the slide's attributes win over the layout's and master's. */
 export function bodyProps(shape: ShapeNode): BodyProps {
   const chain = [
-    path(shape.el, "p:txBody", "a:bodyPr"),
-    ...shape.inherited.map((sp) => path(sp, "p:txBody", "a:bodyPr")),
+    path(shape.el, "s:txBody", "a:bodyPr"),
+    ...shape.inherited.map((sp) => path(sp, "s:txBody", "a:bodyPr")),
   ].filter((e): e is Element => !!e);
   const pick = <T>(f: (e: Element) => T | undefined, d: T): T => {
     for (const e of chain) {
@@ -133,6 +135,12 @@ export interface LayoutInput {
   /** The text rectangle (geometry's a:rect), shape coordinates. */
   rect: { l: number; t: number; r: number; b: number };
   slideNumber: number;
+  /** For text that isn't the shape's own p:txBody (table cells): the body and its setup. */
+  txBody?: Element;
+  body?: BodyProps;
+  styles?: { styles: Element[]; fontRef?: Element };
+  /** Applied to each paragraph's run defaults (table styles' text properties). */
+  runDefaults?: (run: RunProps) => RunProps;
 }
 
 /** One shaped piece: a run's text in one face. */
@@ -156,10 +164,10 @@ interface Piece {
 }
 
 export function layoutText(input: LayoutInput): TextLayout | undefined {
-  const txBody = path(input.shape.el, "p:txBody");
+  const txBody = input.txBody ?? path(input.shape.el, "s:txBody");
   if (!txBody) return undefined;
-  const body = bodyProps(input.shape);
-  const styles = listStyles(input.ctx, input.shape);
+  const body = input.body ?? bodyProps(input.shape);
+  const styles = input.styles ?? listStyles(input.ctx, input.shape);
   const paras = [...elements(txBody)].filter((e) => e.localName === "p");
   if (!paras.length) return undefined;
 
@@ -175,6 +183,7 @@ export function layoutText(input: LayoutInput): TextLayout | undefined {
   paras.forEach((p, index) => {
     const pPr = path(p, "a:pPr");
     const props = paraProps(input.ctx, styles, pPr);
+    if (input.runDefaults) props.defRun = input.runDefaults(props.defRun);
     const lnPct =
       "pct" in props.lnSpc
         ? Math.max(props.lnSpc.pct - body.lnSpcReduction, 0)
@@ -328,7 +337,7 @@ export function layoutText(input: LayoutInput): TextLayout | undefined {
     }
     p.box = x0 < x1 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : undefined;
   }
-  return { paragraphs: laid, overflow: total > avail };
+  return { paragraphs: laid, overflow: total > avail, height: total };
 }
 
 function countSpaces(s: string) {

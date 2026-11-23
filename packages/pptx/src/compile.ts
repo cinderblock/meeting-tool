@@ -17,6 +17,8 @@ import {
   type Renderer,
 } from "./render/index.ts";
 import { loadPresets } from "./geometry/index.ts";
+import { readColor, svgColor } from "./render/color.ts";
+import { slideContext } from "./render/theme.ts";
 import { FontLibrary, type FontSource } from "./text/fonts.ts";
 
 export const COMPILER = "pptx/0.1";
@@ -59,7 +61,13 @@ export async function compilePptx(
   const slides: DeckSlide[] = pres.slides.map((slide) => {
     const id = `slide${slide.index + 1}`;
     const timing = path(slide.root, "p:timing");
-    const converted = timing ? convertTiming(timing) : undefined;
+    const { colors } = slideContext(slide);
+    const converted = timing
+      ? convertTiming(timing, (el) => {
+          const c = readColor(el, colors);
+          return c ? svgColor(c).color : undefined;
+        })
+      : undefined;
     for (const w of converted?.warnings ?? [])
       warnings.push(`Slide ${slide.index + 1}: ${w}`);
     const trans = readTransition(slide.root);

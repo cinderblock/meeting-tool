@@ -2,7 +2,7 @@
 import type { Rect } from "@meeting/slideshow/format";
 import { shapeGeometry, type Geometry } from "../geometry/index.ts";
 import { path } from "../ooxml.ts";
-import type { ShapeNode, Xfrm } from "../slides.ts";
+import { readXfrm, type ShapeNode, type Xfrm } from "../slides.ts";
 import { layoutText, textSvg, type TextLayout } from "../text/layout.ts";
 import type { FontLibrary } from "../text/fonts.ts";
 import type { RunProps, TextStyleContext } from "../text/style.ts";
@@ -101,7 +101,7 @@ export function renderShape(
 
   if (shape.kind === "grpSp") {
     const inner = multiply(m, childMatrix(x));
-    const groupFill = fillOf(path(shape.el, "p:grpSpPr"));
+    const groupFill = fillOf(path(shape.el, "s:grpSpPr"));
     let svg = "";
     let bounds: Rect | undefined;
     for (const c of shape.children ?? []) {
@@ -123,15 +123,15 @@ export function renderShape(
     return { svg: "", bounds: undefined };
   }
 
-  const spPr = path(shape.el, "p:spPr");
-  const inheritedSpPr = shape.inherited.map((sp) => path(sp, "p:spPr"));
+  const spPr = path(shape.el, "s:spPr");
+  const inheritedSpPr = shape.inherited.map((sp) => path(sp, "s:spPr"));
   const geomSource = [spPr, ...inheritedSpPr].find(
     (s) => path(s, "a:prstGeom") || path(s, "a:custGeom"),
   );
   const geom: Geometry = shapeGeometry(geomSource, x.w, x.h, (w) =>
     ctx.paint.warn(w),
   );
-  const style = path(shape.el, "p:style");
+  const style = path(shape.el, "s:style");
   const box = { x: 0, y: 0, w: x.w, h: x.h };
 
   let svg = "";
@@ -161,7 +161,7 @@ export function renderShape(
     ];
     // Pictures: p:blipFill on a pic, or a picture fill on a shape.
     const picBlip =
-      shape.kind === "pic" ? path(shape.el, "p:blipFill") : undefined;
+      shape.kind === "pic" ? path(shape.el, "s:blipFill") : undefined;
     const isPictureFill = fill?.localName === "blipFill";
     const fillsAttr = picBlip ? ` fill="none"` : fillAttrs(fill, fillCtx, box);
     const stroke =
@@ -219,7 +219,7 @@ export function renderShape(
 
   // Text, in the text rectangle, rotated with the shape but never mirrored by flipH.
   let text: Rendered["text"];
-  if (shape.kind === "sp" && path(shape.el, "p:txBody")) {
+  if (shape.kind === "sp" && path(shape.el, "s:txBody")) {
     let cached = layoutCache.get(shape.el);
     if (!cached) {
       cached = {
@@ -227,7 +227,7 @@ export function renderShape(
           ctx: ctx.text,
           fonts: ctx.fonts,
           shape,
-          rect: geom.textRect,
+          rect: smartArtTextRect(shape, x) ?? geom.textRect,
           slideNumber: ctx.slideNumber,
         }),
       };
@@ -318,4 +318,14 @@ export function union(
     width: Math.max(a.x + a.width, b.x + b.width) - x,
     height: Math.max(a.y + a.height, b.y + b.height) - y,
   };
+}
+
+/** SmartArt drawings give text its own rectangle (dsp:txXfrm), in the drawing's space. */
+function smartArtTextRect(
+  shape: ShapeNode,
+  x: Xfrm,
+): Geometry["textRect"] | undefined {
+  const t = readXfrm(path(shape.el, "dsp:txXfrm"));
+  if (!t) return undefined;
+  return { l: t.x - x.x, t: t.y - x.y, r: t.x - x.x + t.w, b: t.y - x.y + t.h };
 }

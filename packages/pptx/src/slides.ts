@@ -220,7 +220,7 @@ function readTree(
     if (!KINDS.has(el.localName)) continue;
     const kind = el.localName as ShapeNode["kind"];
     const nv = [...elements(el)].find((e) => e.localName.startsWith("nv"));
-    const cNvPr = path(nv, "p:cNvPr");
+    const cNvPr = path(nv, "s:cNvPr");
     const ph = path(nv, "p:nvPr", "p:ph");
     const placeholder = ph
       ? { type: attr(ph, "type") ?? "body", idx: attr(ph, "idx") }
@@ -230,10 +230,10 @@ function readTree(
           .map((m) => findInherited(m, placeholder))
           .filter((e): e is Element => !!e)
       : [];
-    const spPr = path(el, kind === "grpSp" ? "p:grpSpPr" : "p:spPr");
+    const spPr = path(el, kind === "grpSp" ? "s:grpSpPr" : "s:spPr");
     const xfrm =
-      readXfrm(path(spPr, "a:xfrm") ?? path(el, "p:xfrm")) ??
-      inherited.map((i) => readXfrm(path(i, "p:spPr", "a:xfrm"))).find(Boolean);
+      readXfrm(path(spPr, "a:xfrm") ?? path(el, "s:xfrm")) ??
+      inherited.map((i) => readXfrm(path(i, "s:spPr", "a:xfrm"))).find(Boolean);
     const node: ShapeNode = {
       id: attr(cNvPr, "id") ?? "",
       name: attr(cNvPr, "name") ?? "",
@@ -298,4 +298,9 @@ function readNotes(pkg: Package, slidePart: string): string {
       .trim();
   }
   return "";
+}
+
+/** A shape tree outside a slide (a SmartArt drawing): no placeholders to inherit. */
+export function readShapeTree(tree: Element | undefined): ShapeNode[] {
+  return readTree(tree, []);
 }

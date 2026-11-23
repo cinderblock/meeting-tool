@@ -165,7 +165,19 @@ const filters: Record<string, [string, string, boolean]> = {
 const seconds = (ms: number) => `${ms / 1000}s`;
 let unknownNodes = 0;
 
-export function convertTiming(timing: Element): SlideTiming {
+export function convertTiming(
+  timing: Element,
+  colors?: (el: Element) => string | undefined,
+): SlideTiming {
+  resolveColor = colors;
+  try {
+    return convertTimingImpl(timing);
+  } finally {
+    resolveColor = undefined;
+  }
+}
+
+function convertTimingImpl(timing: Element): SlideTiming {
   const warnings: string[] = [];
   const top = [...elements(path(timing, "p:tnLst")!)][0]!;
   const root = convertNode(top, warnings);
@@ -394,11 +406,18 @@ function value(v: Element | undefined): string | undefined {
   return inner.getAttribute("val") ?? undefined;
 }
 
+/**
+ * Resolves colour elements for the slide being converted; set by convertTiming for the
+ * duration of one (synchronous) conversion.
+ */
+let resolveColor: ((el: Element) => string | undefined) | undefined;
+
 function color(el: Element): string {
   const c = el.localName === "clrVal" ? [...elements(el)][0]! : el;
+  const resolved = resolveColor?.(c);
+  if (resolved) return resolved;
   if (c.localName === "srgbClr") return `#${c.getAttribute("val")}`;
-  if (c.localName === "schemeClr") return `scheme:${c.getAttribute("val")}`;
-  return `${c.localName}:${c.getAttribute("val") ?? ""}`;
+  return "#000000";
 }
 
 function behaviour(el: Element, warnings: string[]): NodeInfo {
