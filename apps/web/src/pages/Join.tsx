@@ -17,6 +17,7 @@ import {
 } from "../components/vote.tsx";
 import { ScrollHome } from "../components/ScrollHome.tsx";
 import {
+  confirmTwice,
   Person,
   PhaseBadge,
   ReasonBadges,
@@ -351,49 +352,90 @@ function MemberVote({
         </header>
         <p className="vote-question">{vote.question}</p>
         {result && <TallyBars tally={result.total} />}
-        {me.ballot && (
+        {vote.revisions.length > 0 && (
+          <span className="small muted">
+            Corrected after it closed: a room's count was revised.
+          </span>
+        )}
+        {me.ballot ? (
           <span className="small muted">
             You voted {CHOICE_LABELS[me.ballot].toLowerCase()}.
           </span>
+        ) : me.voted ? (
+          <span className="small muted">Your secret ballot was counted.</span>
+        ) : (
+          me.voteMethod === "hand" && (
+            <span className="small muted">You voted by hand.</span>
+          )
         )}
       </section>
     );
   }
+  const secret = vote.mode === "secret";
+  const onDevices =
+    vote.eligible - vote.rooms.reduce((n, r) => n + r.handVoters, 0);
   return (
     <section className="card stack-v vote-card" aria-live="polite">
       <header style={{ marginBottom: 0 }}>
         <h2 style={{ flex: 1 }}>Vote now</h2>
         <span className="small muted tabular">
-          {vote.cast} of {vote.eligible} voted
+          {vote.cast} of {onDevices} voted in the app
         </span>
       </header>
       <p className="vote-question">{vote.question}</p>
       <span className="small muted">{ruleText(vote)}</span>
-      {me.canVote ? (
-        <>
-          <div className="vote-buttons">
-            {VOTE_CHOICES.map((c) => (
-              <button
-                key={c}
-                className={`btn-big choice-${c} ${me.ballot === c ? "chosen" : ""}`}
-                aria-pressed={me.ballot === c}
-                onClick={() =>
-                  run({ type: "vote.cast", voteId: vote.id, choice: c })
-                }
-              >
-                {me.ballot === c && "✓ "}
-                {CHOICE_LABELS[c]}
-              </button>
-            ))}
-          </div>
-          <span className="small muted">
-            {me.ballot
-              ? `Recorded: ${CHOICE_LABELS[me.ballot]}. You can change it until the vote closes.`
-              : vote.mode === "roll_call"
-                ? "Roll call: everyone will see how you voted."
-                : "Only officers can see how you voted."}
-          </span>
-        </>
+      {me.voteMethod === "device" ? (
+        secret && me.voted ? (
+          <p className="banner" style={{ margin: 0 }}>
+            Your secret ballot is in. Nobody can see how you voted, and it can't
+            be changed.
+          </p>
+        ) : (
+          <>
+            <div className="vote-buttons">
+              {VOTE_CHOICES.map((c) => (
+                <button
+                  key={c}
+                  className={`btn-big choice-${c} ${me.ballot === c ? "chosen" : ""}`}
+                  aria-pressed={me.ballot === c}
+                  onClick={() => {
+                    if (
+                      secret &&
+                      !confirmTwice(
+                        `Cast a secret ballot: ${CHOICE_LABELS[c]}? It can't be changed.`,
+                      )
+                    )
+                      return;
+                    run({ type: "vote.cast", voteId: vote.id, choice: c });
+                  }}
+                >
+                  {me.ballot === c && "✓ "}
+                  {CHOICE_LABELS[c]}
+                </button>
+              ))}
+            </div>
+            <span className="small muted">
+              {me.ballot
+                ? `Recorded: ${CHOICE_LABELS[me.ballot]}. You can change it until the vote closes.`
+                : secret
+                  ? "Secret ballot: nobody will see how you voted. You can't change it once it's cast."
+                  : vote.mode === "roll_call"
+                    ? "Roll call: everyone will see how you voted."
+                    : "Only officers can see how you voted."}
+            </span>
+          </>
+        )
+      ) : me.voteMethod === "hand" ? (
+        <p className="banner" style={{ margin: 0 }}>
+          You're voting by hand{me.room ? ` in ${me.room}` : ""}: raise your
+          hand or placard when the chair calls for it, and the tellers will
+          count you.
+        </p>
+      ) : me.canVote ? (
+        <p className="banner" style={{ margin: 0 }}>
+          You were credentialed after this vote opened, so you'll vote from the
+          next one.
+        </p>
       ) : (
         <p className="banner" style={{ margin: 0 }}>
           You aren't credentialed to vote in this meeting. If you're a member,

@@ -4,13 +4,21 @@ import {
   type Ephemeral,
   type QueueReason,
 } from "./stack.ts";
-import { canVote, eligibleCount, openVote, tallyBallots } from "./vote.ts";
+import {
+  canVote,
+  castCount,
+  hasVoted,
+  openVote,
+  roomVoters,
+  tallyBallots,
+} from "./vote.ts";
 import type {
   AgendaItem,
   BallotMode,
   DisplayState,
   EntryKind,
   EntryStatus,
+  HandCount,
   Id,
   Location,
   MeetingConfig,
@@ -18,6 +26,7 @@ import type {
   MeetingState,
   Millis,
   OfficerRole,
+  ResultRevision,
   Stance,
   Stopwatch,
   Tally,
@@ -27,6 +36,7 @@ import type {
   VoteChoice,
   VoteResult,
   VoteStatus,
+  VotingMethod,
 } from "./types.ts";
 
 /**
@@ -82,19 +92,24 @@ export interface VoteSummary {
   status: VoteStatus;
   openedAt: Millis;
   closedAt: Millis | null;
-  /** Everyone, once closed. */
+  /** Everyone, once closed: the current result, after any corrections. */
   result: VoteResult | null;
+  /** The result announced at close, if corrections have changed it since. */
+  announced: VoteResult | null;
+  revisions: ResultRevision[];
 }
 
 export interface VoteView extends VoteSummary {
   /** Ballots cast in the app so far. Everyone sees this. */
   cast: number;
-  /** Eligible voters present right now (frozen in `result` at close). */
+  /** Eligible voters, frozen when the vote opened. */
   eligible: number;
-  /** The running app tally. Officers only while open. */
+  /** Voters per room, from the same snapshot. */
+  rooms: { room: string; voters: number; handVoters: number }[];
+  /** The running app tally. Officers only while open, and never for a secret vote. */
   tally: Tally | null;
-  /** The entered hand count. Officers only while open. */
-  hand: Tally | null;
+  /** Every hand count entered, superseded ones included. Officers only while open. */
+  handCounts: HandCount[] | null;
   /**
    * Who voted how. Officers always; everyone for a closed roll-call vote;
    * otherwise `null`.
@@ -132,13 +147,24 @@ export interface MeetingView {
     elmoRaised: boolean;
     /** May vote under the meeting's rules. */
     canVote: boolean;
-    /** Their ballot on `vote`, if they've cast one. */
+    method: VotingMethod;
+    room: string | null;
+    /** How they vote on `vote`, from its snapshot; `null` if they can't. */
+    voteMethod: VotingMethod | null;
+    /** Whether they've voted in the app on `vote`. */
+    voted: boolean;
+    /** Their ballot on `vote`, if it's named and they've cast one. */
     ballot: VoteChoice | null;
   } | null;
   /** Officers only. */
   officer: {
-    participants: (PersonRef & { joinedAt: Millis; voting: boolean })[];
-    /** Eligible voters who haven't voted on the open vote. */
+    participants: (PersonRef & {
+      joinedAt: Millis;
+      voting: boolean;
+      method: VotingMethod;
+      room: string | null;
+    })[];
+    /** Device voters on the open vote who haven't voted yet. */
     notVoted: PersonRef[];
     /** Finished entries on the current item, newest first, for requeueing. */
     history: EntryView[];
@@ -222,6 +248,8 @@ export function viewFor(
     openedAt: v.openedAt,
     closedAt: v.closedAt,
     result: v.status === "closed" ? v.result : null,
+    announced: v.revisions.length > 0 ? v.announced : null,
+    revisions: v.status === "closed" ? v.revisions : [],
   });
   const current =
     openVote(state) ??
@@ -231,15 +259,21 @@ export function viewFor(
   if (current) {
     const isOpen = current.status === "open";
     const officerSees = viewer.kind === "officer";
+    const secret = current.mode === "secret";
     const showNames =
-      officerSees ||
-      (current.mode === "roll_call" && current.status === "closed");
+      !secret &&
+      (officerSees ||
+        (current.mode === "roll_call" && current.status === "closed"));
     vote = {
       ...summary(current),
-      cast: Object.keys(current.ballots).length,
-      eligible: isOpen ? eligibleCount(state) : (current.result?.eligible ?? 0),
-      tally: officerSees || !isOpen ? tallyBallots(current) : null,
-      hand: officerSees || !isOpen ? current.hand : null,
+      cast: castCount(current),
+      eligible: Object.keys(current.voters).length,
+      rooms: current.rooms.map((room) => ({
+        room,
+        ...roomVoters(current, room),
+      })),
+      tally: !isOpen || (officerSees && !secret) ? tallyBallots(current) : null,
+      handCounts: officerSees || !isOpen ? current.handCounts : null,
       roster: showNames
         ? Object.entries(current.ballots)
             .map(([pid, b]) => ({
@@ -258,8 +292,10 @@ export function viewFor(
     .map(summary);
 
   let me: MeetingView["me"] = null;
-  if (viewer.kind === "member" && state.participants[viewer.participantId]) {
-    const pid = viewer.participantId;
+  const self =
+    viewer.kind === "member" ? state.participants[viewer.participantId] : null;
+  if (self) {
+    const pid = self.id;
     me = {
       person: person(pid),
       entries: item
@@ -273,7 +309,11 @@ export function viewFor(
             .map(entryView)
         : [],
       elmoRaised: Boolean(item && state.elmo[item.id]?.[pid]),
-      canVote: canVote(state, state.participants[pid]),
+      canVote: canVote(state, self),
+      method: self.method,
+      room: self.room,
+      voteMethod: current?.voters[pid]?.method ?? null,
+      voted: current ? hasVoted(current, pid) : false,
       ballot: current?.ballots[pid]?.choice ?? null,
     };
   }
@@ -288,11 +328,17 @@ export function viewFor(
           ...person(p.id),
           joinedAt: p.joinedAt,
           voting: p.voting,
+          method: p.method,
+          room: p.room,
         })),
       notVoted:
         current?.status === "open"
-          ? Object.values(state.participants)
-              .filter((p) => canVote(state, p) && !current.ballots[p.id])
+          ? Object.entries(current.voters)
+              .filter(
+                ([id, v]) => v.method === "device" && !hasVoted(current, id),
+              )
+              .map(([id]) => state.participants[id])
+              .filter((p) => p !== undefined)
               .sort((a, b) => a.name.localeCompare(b.name))
               .map((p) => person(p.id))
           : [],

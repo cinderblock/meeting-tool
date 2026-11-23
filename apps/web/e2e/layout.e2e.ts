@@ -109,6 +109,10 @@ let chairToken: string;
 let memberToken: string;
 let chair: Client;
 const memberIds: string[] = [];
+/** Participant id → the room they're counted in by hand. */
+const handVoters = new Map<string, string>();
+/** The longest room name the app accepts. */
+const OVERFLOW_ROOM = "Overflow: the library basement, room B14";
 
 async function launch(): Promise<Browser> {
   for (const channel of ["chrome", "msedge", "chromium"]) {
@@ -180,6 +184,10 @@ beforeAll(async () => {
   for (const name of NAMES.slice(1)) await joinAs(base, name);
   await chair.until((v) => v.officer!.participants.length === NAMES.length);
   const people = chair.view!.officer!.participants;
+  await ok({
+    type: "meeting.configure",
+    config: { rooms: ["Main room", OVERFLOW_ROOM] },
+  });
   for (const [i, p] of people.entries()) {
     memberIds.push(p.id);
     await ok({
@@ -191,6 +199,17 @@ beforeAll(async () => {
       },
     });
     await ok({ type: "participant.credential", id: p.id, voting: true });
+    // Some in the room vote by hand, a few of them in the overflow room.
+    if (i % 3 !== 0 && i % 4 === 1) {
+      const room = i % 8 === 1 ? OVERFLOW_ROOM : "Main room";
+      await ok({
+        type: "participant.set_voting",
+        id: p.id,
+        method: "hand",
+        room,
+      });
+      handVoters.set(p.id, room);
+    }
   }
   await ok({ type: "meeting.start" });
   const items = chair.view!.agenda;
@@ -338,17 +357,25 @@ describe("votes on the display", () => {
   test("a closed roll call with every name listed", async () => {
     const voteId = chair.view!.vote!.id;
     for (const [i, id] of memberIds.entries())
+      if (!handVoters.has(id))
+        await run({
+          type: "vote.cast",
+          voteId,
+          participantId: id,
+          choice: i % 5 === 0 ? "no" : i % 7 === 0 ? "abstain" : "yes",
+        });
+    for (const room of new Set(handVoters.values())) {
+      const n = [...handVoters.values()].filter((r) => r === room).length;
       await run({
-        type: "vote.cast",
+        type: "vote.hand_enter",
         voteId,
-        participantId: id,
-        choice: i % 5 === 0 ? "no" : i % 7 === 0 ? "abstain" : "yes",
+        room,
+        kind: "tally",
+        tally: { yes: n - 1, no: 1, abstain: 0 },
+        supersedes: null,
+        note: "",
       });
-    await run({
-      type: "vote.hand_count",
-      voteId,
-      tally: { yes: 31, no: 4, abstain: 2 },
-    });
+    }
     await run({ type: "vote.close", voteId });
     for (const size of VIEWPORTS.display)
       await expectFits("display-vote-result", "/display", size);

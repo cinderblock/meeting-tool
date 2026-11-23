@@ -175,6 +175,34 @@ export function TimeBar({
 
 export type Run = (command: Command) => Promise<boolean>;
 
+/** A small set of exclusive choices, as one row of buttons. */
+export function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="segmented" role="group" aria-label={label}>
+      {options.map(([v, text]) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={value === v}
+          onClick={() => onChange(v)}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Two-step confirmation without a browser dialog: the first click arms it,
  * a second click within a few seconds confirms. Browser `confirm()` dialogs

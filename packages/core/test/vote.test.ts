@@ -81,7 +81,7 @@ describe("a vote", () => {
     ).toMatchObject({ ok: false });
   });
 
-  test("only credentialed members vote, unless the meeting allows anyone", () => {
+  test("only those credentialed when it opened can vote", () => {
     const { h, ids } = meeting(["Ana", "Walk-in"], ["Ana"]);
     const vote = open(h);
     const refused = h.try(member(ids[1]!), {
@@ -92,13 +92,34 @@ describe("a vote", () => {
     expect(refused).toEqual({
       ok: false,
       error:
-        "You aren't credentialed to vote. Check in with the credentials desk.",
+        "You weren't credentialed to vote when this vote opened. Check in with the credentials desk.",
+    });
+    // Credentialing them now applies to the next vote, not this one.
+    h.run(FACILITATOR, {
+      type: "participant.credential",
+      id: ids[1],
+      voting: true,
+    });
+    expect(
+      h.try(member(ids[1]!), {
+        type: "vote.cast",
+        voteId: vote,
+        choice: "yes",
+      }),
+    ).toMatchObject({ ok: false });
+  });
+
+  test("a meeting that allows anyone lets everyone present vote", () => {
+    const { h, ids } = meeting(["Ana", "Walk-in"], []);
+    expect(h.try(CHAIR, { type: "vote.open", question: "Q" })).toEqual({
+      ok: false,
+      error: "Nobody is credentialed to vote yet.",
     });
     h.run(CHAIR, {
       type: "meeting.configure",
       config: { voterEligibility: "anyone" },
     });
-    cast(h, ids[1]!, vote, "yes");
+    cast(h, ids[1]!, open(h), "yes");
   });
 
   test("members can't credential themselves", () => {
@@ -125,23 +146,6 @@ describe("a vote", () => {
       choice: "no",
       enteredBy: "Facilitator phone",
     });
-  });
-
-  test("a hand count is added to the app ballots", () => {
-    const { h, ids } = meeting(["Ana", "Ben"]);
-    const vote = open(h, { threshold: "two_thirds" });
-    cast(h, ids[0]!, vote, "yes");
-    cast(h, ids[1]!, vote, "no");
-    h.run(FACILITATOR, {
-      type: "vote.hand_count",
-      voteId: vote,
-      tally: { yes: 12, no: 4, abstain: 1 },
-    });
-    h.run(CHAIR, { type: "vote.close", voteId: vote });
-    const result = h.state.votes[vote]!.result!;
-    expect(result.app).toEqual({ yes: 1, no: 1, abstain: 0 });
-    expect(result.total).toEqual({ yes: 13, no: 5, abstain: 1 });
-    expect(result.passed).toBe(true);
   });
 
   test("one vote at a time, and only in session", () => {

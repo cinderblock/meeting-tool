@@ -1,4 +1,4 @@
-import { THRESHOLD_LABELS, type Vote } from "@meeting/core";
+import { THRESHOLD_LABELS, tallySize, type Vote } from "@meeting/core";
 
 /**
  * Results go to Slack through an incoming webhook: the chapter's Slack admin
@@ -15,7 +15,15 @@ export function isSlackWebhook(url: string): boolean {
   return url.startsWith(SLACK_WEBHOOK_PREFIX) && !/\s/.test(url);
 }
 
-export function voteResultMessage(meetingTitle: string, vote: Vote) {
+/**
+ * A closed vote's result. `corrected`: a hand count entered after close
+ * changed it; the message says so and gives the result as first announced.
+ */
+export function voteResultMessage(
+  meetingTitle: string,
+  vote: Vote,
+  corrected = false,
+) {
   const r = vote.result!;
   const t = r.total;
   const rule =
@@ -23,10 +31,18 @@ export function voteResultMessage(meetingTitle: string, vote: Vote) {
       ? "unanimous"
       : `${THRESHOLD_LABELS[vote.threshold].toLowerCase()} of votes cast`;
   const counts = `${t.yes} yes · ${t.no} no · ${t.abstain} abstain`;
-  const verdict = r.passed ? "✅ *Passed*" : "❌ *Failed*";
+  const verdict =
+    (r.passed ? "✅ *Passed*" : "❌ *Failed*") +
+    (corrected ? " (corrected)" : "");
+  const handRooms = r.rooms.filter((room) => room.hand).length;
   const breakdown = r.hand
-    ? ` (${r.app.yes + r.app.no + r.app.abstain} in the app, ${r.hand.yes + r.hand.no + r.hand.abstain} counted in the room)`
+    ? ` (${tallySize(r.app)} in the app, ${tallySize(r.hand)} counted by hand in ${handRooms} ${handRooms === 1 ? "room" : "rooms"})`
     : "";
+  const first = vote.announced;
+  const was =
+    corrected && first
+      ? ` · first announced as ${first.passed ? "passed" : "failed"}, ${first.total.yes}–${first.total.no}–${first.total.abstain}`
+      : "";
   // Slack's mrkdwn treats &, < and > specially.
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -49,7 +65,7 @@ export function voteResultMessage(meetingTitle: string, vote: Vote) {
         elements: [
           {
             type: "mrkdwn",
-            text: `${counts}${breakdown} · needed ${rule} · ${r.eligible} eligible`,
+            text: `${counts}${breakdown} · needed ${rule} · ${r.eligible} eligible${was}`,
           },
         ],
       },

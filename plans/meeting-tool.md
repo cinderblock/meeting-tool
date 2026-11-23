@@ -117,6 +117,19 @@ research note). The real options, and choosing between them is open question 1:
   externally run cloudflared; nothing else needed yet.
 - **Architecture as proposed** below (Bun/TS server, event log, one web app, a desktop
   shell later). The user said "let's get building" after reading it, with no objection.
+- **Combine with `../meeting-app`** (user, 2026-11-22: "combine it"). That repo, built
+  the same day as a Cloudflare-hosted meeting app, becomes `apps/cloud` here, a second
+  host for the same core. Its vote record replaces the single hand count. See
+  "Combining with meeting-app" below.
+- **Answers given to meeting-app, which now apply here** (user, 2026-11-22): speaker
+  order is progressive and computed (as built); full Robert's Rules motions, not a
+  simplified variant, for the first version; the chair picks secret or named per vote,
+  named by default, named ballots changeable until close, secret ballots final.
+- **Limits carried over from meeting-app** (user, 2026-11-22): no GitHub repo, push,
+  Cloudflare deploy or DNS change without a per-change yes; the name is a working
+  title and the user picks the final name and any hostname; don't contact anyone or
+  draft messages to send. A Cloudflare-hosted app can't carry a binding vote until it
+  has been rehearsed and run alongside a proven method.
 
 From the user's opening brief:
 
@@ -346,6 +359,54 @@ The user will run it on their own laptop at the next meeting (user, 2026-10-25).
   data folder, then every display choice on every real monitor, Esc, an unplugged
   screen, and the pairing link, driven through `executeJavascript` and the host API.
   Exits 0 or 1. The user can run it on the meeting laptop beforehand.
+
+### Combining with meeting-app (started 2026-11-22)
+
+`../meeting-app` (commits `99e697a`, `209a52d`, plan `../meeting-app/plans/meeting-app.md`)
+was a Cloudflare app for chapter meetings of 50–100 voters: one Durable Object per
+meeting, D1, better-auth magic-link accounts, and a vote record built for hand counts.
+Its history stays in that repo, archived; the code moves here in three steps, each
+committed with every check passing.
+
+1. **The vote record, in core** (done, with the web UI: per-room counts, recounts,
+   corrections and count history on the chair console; method and room per
+   participant; a Rooms setting; members told when they vote by hand). Replaces `vote.hand_count`'s single,
+   overwritable tally:
+   - **Check-in method**: each participant votes on a device or by hand, in a room
+     (`MeetingConfig.rooms`, default "Main room"); remote participants vote on a device.
+     Set by an officer (`participant.set_voting`).
+   - **A vote freezes who may vote, and how, when it opens** (`vote.opened` carries the
+     snapshot). Hand voters can't cast in the app, so nobody is counted twice; a method
+     change mid-vote applies to the next one.
+   - **Hand-count entries are appended, never edited**: room, `tally` (adds to the
+     result, at most that room's hand voters) or `check` (a comparison count, at most
+     everyone in the room), who, when, and a note. A recount supersedes the room's
+     current entry and needs a note. After close, only the chair can enter one, and it
+     appends a `vote.result_revised` so the announced result and every correction stay
+     on record.
+   - **Secret ballots** (mode `secret`): the log records _that_ someone voted; the
+     choice goes to a separate table with a random key and no voter or time, applied
+     to the tally on load. Secret ballots are final; named ones change until close.
+     Nobody sees a secret vote's running tally.
+   - The result shows each source (app; hand per room; checks beside them) and the
+     total. The log export includes secret choices only as an unordered list.
+   - Event shapes for votes change in place: no meeting of record exists yet (the
+     shadow run hasn't happened), so dev logs from before this may not replay.
+2. **One meeting engine behind a store seam, in core** (done: `MeetingEngine` and
+   `EventStore` in `packages/core/src/engine.ts`; the server's `SqliteEventStore`;
+   the Hub keeps sockets and host concerns only): `decide` → durable append →
+   `reduce`, per-role views and the self-priority memory, behind an `EventStore`
+   interface (`load`, atomic `append` of events plus secret ballots). Backends: the
+   server's `bun:sqlite` file, and the Durable Object's SQLite.
+3. **`apps/cloud`** (current): a Worker serving `apps/web`'s build as static assets, one Durable
+   Object per meeting (WebSocket hibernation), D1 for accounts and the meetings index,
+   better-auth magic links. Same wire protocol (`hello`/`welcome`/`view`/`result`); a
+   signed-in account maps to an officer role or a participant. Developed and tested
+   with `wrangler dev` only; nothing deployed without the user's yes.
+
+From meeting-app, still to carry over after that: its open questions (12–17 below),
+teller and check-in-desk roles for accounts, and the smoke test that runs a whole
+meeting over WebSockets against the local Worker.
 
 ### Build order (proposed)
 
@@ -578,6 +639,25 @@ The user will run it on their own laptop at the next meeting (user, 2026-10-25).
     OS (creating the repo is outward-facing, so it needs your go-ahead: which account,
     private?), or build on a Mac you have. _Recommendation: a private repo under your
     account with a release workflow; it also gives macOS signing a home later._
+
+Carried over from meeting-app (asked there 2026-11-22, not yet answered; mostly for the
+chapter: chair, Steering, bylaws). Quorum is question 4 above.
+
+12. **Which votes must be secret** under the bylaws (elections? discipline?)?
+13. **Ranked-choice elections**: needed, and which method? _Recommendation: not yet;
+    keep OpaVote or OpenSlides for contested officer elections until this has a track
+    record._
+14. **Abstentions**: recorded but not counted toward thresholds (Robert's Rules, as
+    built), and do tellers count them by hand? _Recommendation: yes to both, abstain
+    optional in hand counts._
+15. **Late arrivals during an open vote**: can someone credentialed after a vote opens
+    vote in it? _Recommendation: only through an attributed "admit to this vote" by an
+    officer, which adds them to the snapshot with one method._
+16. **Two-teller confirmation**: should a hand count need a second teller's matching
+    entry before it counts? _Recommendation: optional per meeting, off by default._
+17. **Sign-in email sender** for the Cloudflare host's magic links: chapter Fastmail
+    SMTP, a transactional service, or Cloudflare Email Sending? _Recommendation:
+    decide when it's deployed; development prints links to the console._
 
 ## Things not to do
 

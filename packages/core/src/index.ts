@@ -1,6 +1,7 @@
 export * from "./clock.ts";
 export * from "./commands.ts";
 export * from "./decide.ts";
+export * from "./engine.ts";
 export * from "./events.ts";
 export * from "./protocol.ts";
 export * from "./reduce.ts";

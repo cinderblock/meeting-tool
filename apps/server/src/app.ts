@@ -159,11 +159,13 @@ export function startServer(options: ServerOptions) {
     publicInfo,
     onEvents(events, state) {
       for (const e of events) {
-        const vote = e.type === "vote.closed" ? state.votes[e.voteId] : null;
+        const corrected = e.type === "vote.result_revised";
+        const vote =
+          e.type === "vote.closed" || corrected ? state.votes[e.voteId] : null;
         if (vote)
           void slack(
-            `Result: ${vote.question.slice(0, 80)}`,
-            voteResultMessage(state.title, vote),
+            `${corrected ? "Corrected result" : "Result"}: ${vote.question.slice(0, 80)}`,
+            voteResultMessage(state.title, vote, corrected),
           );
       }
     },
@@ -319,7 +321,7 @@ export function startServer(options: ServerOptions) {
 
     if (path === "/api/meetings/active/log" && method === "GET") {
       chair(req);
-      return new Response(JSON.stringify(hub.log, null, 2), {
+      return new Response(JSON.stringify(hub.export(), null, 2), {
         headers: {
           "content-type": "application/json",
           "content-disposition": `attachment; filename="meeting-${hub.state.id}.json"`,

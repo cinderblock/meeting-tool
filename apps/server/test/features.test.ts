@@ -5,10 +5,12 @@ import { join } from "node:path";
 import type {
   DisplayTarget,
   HostInfo,
+  MeetingExport,
   PublicInfo,
   ServerMessage,
 } from "@meeting/core";
 import {
+  boot,
   bootTracked,
   Client,
   cleanups,
@@ -112,6 +114,80 @@ describe("voting end to end", () => {
     expect(message).not.toContain("Ana");
     const info = await hostInfo(base);
     expect(info.slack).toMatchObject({ configured: true, last: { ok: true } });
+  });
+
+  test("a secret vote with a hand count survives a restart; the export never links voter to choice", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "meeting-test-"));
+    cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
+    const first = boot(dataDir);
+    const slack = fakeSlack();
+    first.app.host.setSetting("slack.webhook", slack.url);
+    const chairToken = await pairChair(first.base);
+    const chair = await Client.connect(first.base, chairToken);
+    const ana = await Client.connect(
+      first.base,
+      await joinAs(first.base, "Ana"),
+    );
+    await joinAs(first.base, "Cai");
+    await chair.until((v) => v.officer!.participants.length === 2);
+    for (const p of chair.view!.officer!.participants) {
+      await chair.run({
+        type: "participant.credential",
+        id: p.id,
+        voting: true,
+      });
+      if (p.name === "Cai")
+        await chair.run({
+          type: "participant.set_voting",
+          id: p.id,
+          method: "hand",
+          room: "Main room",
+        });
+    }
+    await chair.run({ type: "meeting.start" });
+    await chair.run({
+      type: "vote.open",
+      question: "Elect a chair",
+      mode: "secret",
+    });
+    await ana.until((v) => v.vote?.status === "open");
+    const voteId = ana.view!.vote!.id;
+    expect(
+      (await ana.run({ type: "vote.cast", voteId, choice: "no" })).ok,
+    ).toBe(true);
+    await ana.until((v) => v.me!.voted && v.me!.ballot === null);
+    const entered = await chair.run({
+      type: "vote.hand_enter",
+      voteId,
+      room: "Main room",
+      kind: "tally",
+      tally: { yes: 1, no: 0, abstain: 0 },
+      supersedes: null,
+      note: "",
+    });
+    expect(entered.ok).toBe(true);
+    await chair.run({ type: "vote.close", voteId });
+    await chair.until((v) => v.vote?.status === "closed");
+    const closed = chair.view!.vote!.result!;
+    expect(closed.total).toEqual({ yes: 1, no: 1, abstain: 0 });
+    await eventually(
+      async () => slack.received.length,
+      (n) => n === 1,
+    );
+    first.app.stop();
+
+    const second = boot(dataDir);
+    cleanups.push(() => second.app.stop());
+    const again = await Client.connect(second.base, chairToken);
+    expect(again.view!.voteHistory[0]!.result).toEqual(closed);
+    const res = await fetch(`${second.base}/api/meetings/active/log`, {
+      headers: { authorization: `Bearer ${chairToken}` },
+    });
+    const record = (await res.json()) as MeetingExport;
+    expect(record.secretBallots).toEqual([{ voteId, choice: "no" }]);
+    const castEvent = record.events.find((e) => e.type === "vote.secret_cast");
+    expect(castEvent).toBeDefined();
+    expect(JSON.stringify(castEvent)).not.toContain('"no"');
   });
 
   test("the Slack setting only takes an incoming-webhook URL", async () => {

@@ -1,4 +1,5 @@
 import {
+  applySecretBallot,
   decide,
   emptyMeeting,
   parseCommand,
@@ -8,6 +9,7 @@ import {
   type Ephemeral,
   type MeetingEvent,
   type MeetingState,
+  type SecretBallot,
 } from "../src/index.ts";
 
 export const CHAIR: Actor = {
@@ -39,6 +41,8 @@ export class Harness {
 
   /** Everything recorded, starting with `meeting.created`, as the server would. */
   log: MeetingEvent[];
+  /** Secret ballots, as the server would store them beside the log. */
+  secretBallots: SecretBallot[] = [];
 
   constructor() {
     this.state = emptyMeeting("m1", "Test meeting", this.now);
@@ -86,6 +90,10 @@ export class Harness {
     for (const event of decision.events) {
       this.log.push(event);
       this.state = reduce(this.state, event);
+    }
+    for (const ballot of decision.secretBallots) {
+      this.secretBallots.push(ballot);
+      this.state = applySecretBallot(this.state, ballot);
     }
     return { ok: true, ids };
   }

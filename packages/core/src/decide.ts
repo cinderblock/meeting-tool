@@ -1,8 +1,16 @@
 import { PERMISSIONS, type Command } from "./commands.ts";
-import type { EventBody, MeetingEvent } from "./events.ts";
+import type { EventBody, MeetingEvent, SecretBallot } from "./events.ts";
 import { currentSpeaker, speakingOrder, type Ephemeral } from "./stack.ts";
-import type { Actor, Id, MeetingState, Millis } from "./types.ts";
-import { canVote, computeResult, openVote } from "./vote.ts";
+import type { Actor, HandCount, Id, MeetingState, Millis } from "./types.ts";
+import {
+  actorName,
+  computeResult,
+  currentHandCounts,
+  openVote,
+  roomVoters,
+  tallySize,
+  votersNow,
+} from "./vote.ts";
 
 export interface DecideContext {
   actor: Actor;
@@ -12,7 +20,7 @@ export interface DecideContext {
 }
 
 export type Decision =
-  | { ok: true; events: MeetingEvent[] }
+  | { ok: true; events: MeetingEvent[]; secretBallots: SecretBallot[] }
   | { ok: false; error: string };
 
 class Refusal extends Error {}
@@ -32,10 +40,12 @@ export function decide(
 ): Decision {
   try {
     authorize(command, ctx.actor);
-    const bodies = decideBodies(state, command, ctx);
+    const secretBallots: SecretBallot[] = [];
+    const bodies = decideBodies(state, command, ctx, secretBallots);
     return {
       ok: true,
       events: bodies.map((b) => ({ ...b, at: ctx.now, actor: ctx.actor })),
+      secretBallots,
     };
   } catch (err) {
     if (err instanceof Refusal) return { ok: false, error: err.message };
@@ -59,6 +69,7 @@ function decideBodies(
   s: MeetingState,
   c: Command,
   ctx: DecideContext,
+  secretBallots: SecretBallot[],
 ): EventBody[] {
   const { actor } = ctx;
   const isOfficer = actor.kind === "officer" || actor.kind === "system";
@@ -100,8 +111,20 @@ function decideBodies(
   switch (c.type) {
     case "meeting.rename":
       return [{ type: "meeting.renamed", title: c.title }];
-    case "meeting.configure":
+    case "meeting.configure": {
+      const rooms = c.config.rooms;
+      if (rooms) {
+        const stranded = Object.values(s.participants).find(
+          (p) => p.removedAt === null && p.room && !rooms.includes(p.room),
+        );
+        if (stranded) {
+          refuse(
+            `${stranded.name} is in ${stranded.room}; move them before removing it.`,
+          );
+        }
+      }
       return [{ type: "meeting.configured", config: c.config }];
+    }
     case "meeting.start":
       if (s.phase !== "not_started") refuse("The meeting has already started.");
       return [{ type: "meeting.started" }];
@@ -179,6 +202,12 @@ function decideBodies(
         },
       ];
     case "participant.update":
+      if (
+        c.changes.location === "remote" &&
+        participant(subject(c.id)).method === "hand"
+      ) {
+        refuse("Remote participants vote on a device. Change that first.");
+      }
       subject(c.id);
       return [{ type: "participant.updated", id: c.id, changes: c.changes }];
     case "participant.remove":
@@ -189,6 +218,30 @@ function decideBodies(
         refuse(c.voting ? "Already a voting member." : "Already non-voting.");
       }
       return [{ type: "participant.credentialed", id: c.id, voting: c.voting }];
+    case "participant.set_voting": {
+      const p = participant(c.id);
+      if (c.room !== null && !s.config.rooms.includes(c.room)) {
+        refuse(`There's no room called ${c.room}.`);
+      }
+      if (p.location === "remote") {
+        if (c.method === "hand")
+          refuse("Remote participants vote on a device.");
+        if (c.room !== null) refuse("Remote participants aren't in a room.");
+      } else if (c.room === null) {
+        refuse("Choose which room they're in.");
+      }
+      if (p.method === c.method && p.room === c.room) {
+        refuse("Nothing to change.");
+      }
+      return [
+        {
+          type: "participant.voting_set",
+          id: p.id,
+          method: c.method,
+          room: c.room,
+        },
+      ];
+    }
 
     case "stack.request": {
       const it = item(c.itemId);
@@ -358,6 +411,10 @@ function decideBodies(
         c.itemId === undefined
           ? s.currentItemId
           : c.itemId && item(c.itemId).id;
+      const voters = votersNow(s);
+      if (Object.keys(voters).length === 0) {
+        refuse("Nobody is credentialed to vote yet.");
+      }
       return [
         {
           type: "vote.opened",
@@ -367,6 +424,8 @@ function decideBodies(
             question: c.question,
             threshold: c.threshold ?? "majority",
             mode: c.mode ?? "counted",
+            voters,
+            rooms: [...s.config.rooms],
           },
         },
       ];
@@ -374,12 +433,29 @@ function decideBodies(
     case "vote.cast": {
       const v = openVoteById(c.voteId);
       const who = subject(c.participantId);
-      if (!canVote(s, s.participants[who])) {
-        refuse(
-          actor.kind === "member"
-            ? "You aren't credentialed to vote. Check in with the credentials desk."
-            : "That person isn't credentialed to vote.",
+      const self = actor.kind === "member";
+      const voter = v.voters[who];
+      if (!voter) {
+        return refuse(
+          self
+            ? "You weren't credentialed to vote when this vote opened. Check in with the credentials desk."
+            : "That person wasn't credentialed to vote when this vote opened.",
         );
+      }
+      if (voter.method === "hand") {
+        refuse(
+          self
+            ? "You're voting by hand on this one; the tellers will count you."
+            : "That person votes by hand on this one; enter it in the room's count.",
+        );
+      }
+      if (v.mode === "secret") {
+        if (!self) refuse("Secret ballots are cast on the voter's own device.");
+        if (v.secretCast[who]) {
+          refuse("You've already voted. A secret ballot can't be changed.");
+        }
+        secretBallots.push({ voteId: v.id, choice: c.choice });
+        return [{ type: "vote.secret_cast", voteId: v.id, participantId: who }];
       }
       if (v.ballots[who]?.choice === c.choice)
         refuse("That's already the vote.");
@@ -392,14 +468,72 @@ function decideBodies(
         },
       ];
     }
-    case "vote.hand_count":
-      openVoteById(c.voteId);
-      return [{ type: "vote.hand_counted", voteId: c.voteId, tally: c.tally }];
+    case "vote.hand_enter": {
+      const v = vote(c.voteId);
+      if (v.status === "cancelled") refuse("That vote was cancelled.");
+      const closed = v.status === "closed";
+      if (closed && actor.kind === "officer" && actor.role !== "chair") {
+        refuse("Only the chair can correct a closed vote.");
+      }
+      if (!v.rooms.includes(c.room)) {
+        refuse(`There was no room called ${c.room} in this vote.`);
+      }
+      const { voters, handVoters } = roomVoters(v, c.room);
+      const size = tallySize(c.tally);
+      const limit = c.kind === "tally" ? handVoters : voters;
+      const who = c.kind === "tally" ? "hand voter" : "voter";
+      if (limit === 0) refuse(`Nobody in ${c.room} is a ${who} on this vote.`);
+      if (size > limit) {
+        refuse(
+          `${c.room} has ${limit} ${who}${limit === 1 ? "" : "s"} on this vote; that count has ${size}.`,
+        );
+      }
+      const current =
+        currentHandCounts(v.handCounts, c.kind).get(c.room) ?? null;
+      if ((current?.id ?? null) !== c.supersedes) {
+        refuse(
+          current
+            ? "That room already has a newer count. Recount against it."
+            : "That room has no count to replace.",
+        );
+      }
+      if ((c.supersedes || closed) && !c.note) {
+        refuse(
+          closed
+            ? "Say why the closed vote is being corrected."
+            : "Say why it was recounted.",
+        );
+      }
+      const entry = {
+        id: ctx.newId(),
+        room: c.room,
+        kind: c.kind,
+        tally: c.tally,
+        supersedes: c.supersedes,
+        note: c.note,
+      };
+      const events: EventBody[] = [
+        { type: "vote.hand_entered", voteId: v.id, entry },
+      ];
+      if (closed) {
+        const recorded: HandCount = {
+          ...entry,
+          enteredBy: actorName(actor),
+          at: ctx.now,
+          afterClose: true,
+        };
+        events.push({
+          type: "vote.result_revised",
+          voteId: v.id,
+          result: computeResult(v, [...v.handCounts, recorded]),
+          entryId: entry.id,
+        });
+      }
+      return events;
+    }
     case "vote.close": {
       const v = openVoteById(c.voteId);
-      return [
-        { type: "vote.closed", voteId: v.id, result: computeResult(s, v) },
-      ];
+      return [{ type: "vote.closed", voteId: v.id, result: computeResult(v) }];
     }
     case "vote.cancel":
       openVoteById(c.voteId);

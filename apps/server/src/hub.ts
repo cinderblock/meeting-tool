@@ -1,13 +1,12 @@
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
 import {
-  decide,
-  parseCommand,
-  viewFor,
+  MeetingEngine,
   type Actor,
   type ClientMessage,
   type Id,
   type MeetingEvent,
+  type MeetingExport,
   type MeetingState,
   type PublicInfo,
   type ServerMessage,
@@ -15,7 +14,7 @@ import {
 } from "@meeting/core";
 import type { HostDb } from "./hostdb.ts";
 import { LayoutReports } from "./layoutReports.ts";
-import { MeetingStore } from "./meetingStore.ts";
+import { SqliteEventStore } from "./meetingStore.ts";
 import { newId } from "./tokens.ts";
 
 export interface SocketData {
@@ -35,13 +34,13 @@ export interface HubOptions {
 }
 
 /**
- * Owns the active meeting: applies commands, keeps every connected client's
- * view current, and holds the in-memory-only data (`selfPriority`).
+ * Owns the active meeting on this computer: runs its `MeetingEngine` over a
+ * SQLite file, and keeps every connected client's view current.
  */
 export class Hub {
-  private store: MeetingStore;
+  private store: SqliteEventStore;
+  private engine: MeetingEngine;
   private readonly sockets = new Set<Socket>();
-  private selfPriority = new Set<Id>();
   private broadcastQueued = false;
   private readonly now: () => number;
   readonly layout = new LayoutReports();
@@ -53,37 +52,35 @@ export class Hub {
   ) {
     this.now = options.now ?? Date.now;
     const active = host.activeMeetingId;
-    this.store = active
-      ? MeetingStore.open(this.meetingPath(active))
-      : this.createStore("Meeting");
+    if (active) {
+      this.store = SqliteEventStore.open(this.meetingPath(active));
+      this.engine = MeetingEngine.load(this.store);
+    } else {
+      [this.store, this.engine] = this.createMeeting("Meeting");
+    }
   }
 
   get state(): MeetingState {
-    return this.store.state;
+    return this.engine.state;
   }
 
-  get log() {
-    return this.store.log();
+  /** The full record, secret ballots included as an unordered list. */
+  export(): MeetingExport {
+    return this.engine.export(this.now());
   }
 
   private meetingPath(id: Id) {
     return join(this.meetingsDir, `${id}.sqlite`);
   }
 
-  private createStore(title: string): MeetingStore {
+  private createMeeting(title: string): [SqliteEventStore, MeetingEngine] {
     const id = newId();
     const at = this.now();
-    const created: MeetingEvent = {
-      type: "meeting.created",
-      meetingId: id,
-      title,
-      at,
-      actor: { kind: "system" },
-    };
-    const store = MeetingStore.create(this.meetingPath(id), created);
+    const store = SqliteEventStore.create(this.meetingPath(id));
+    const engine = MeetingEngine.create(store, id, title, at);
     this.host.addMeeting({ id, title, createdAt: at });
     this.host.activeMeetingId = id;
-    return store;
+    return [store, engine];
   }
 
   /**
@@ -91,10 +88,10 @@ export class Hub {
    * meeting, so everyone rejoins; officer devices carry over.
    */
   newMeeting(title: string) {
-    const next = this.createStore(title);
+    const [store, engine] = this.createMeeting(title);
     this.store.close();
-    this.store = next;
-    this.selfPriority = new Set();
+    this.store = store;
+    this.engine = engine;
     for (const ws of this.sockets) {
       if (ws.data.viewer?.kind === "member") {
         this.send(ws, {
@@ -112,36 +109,18 @@ export class Hub {
     actor: Actor,
     input: unknown,
   ): { ok: true; events: MeetingEvent[] } | { ok: false; error: string } {
-    const parsed = parseCommand(input);
-    if (!parsed.ok) return parsed;
-    const command = parsed.command;
-    const decision = decide(this.store.state, command, {
-      actor,
+    const decision = this.engine.dispatch(actor, input, {
       now: this.now(),
       newId,
-      ephemeral: { selfPriority: this.selfPriority },
     });
     if (!decision.ok) return decision;
-    this.store.append(decision.events);
-
-    if (
-      command.type === "stack.request" &&
-      command.selfPriority &&
-      this.store.state.config.selfPriorityEnabled
-    ) {
-      const requested = decision.events.find(
-        (e) => e.type === "stack.requested",
-      );
-      if (requested?.type === "stack.requested")
-        this.selfPriority.add(requested.entry.id);
-    }
     for (const e of decision.events) {
       if (e.type === "meeting.renamed")
         this.host.renameMeeting(this.state.id, e.title);
       if (e.type === "participant.removed") this.removeMember(e.id, e.at);
     }
     this.scheduleBroadcast();
-    this.options.onEvents?.(decision.events, this.store.state);
+    this.options.onEvents?.(decision.events, this.engine.state);
     return decision;
   }
 
@@ -301,9 +280,7 @@ export class Hub {
           : "d";
     let json = cache.get(key);
     if (json === undefined) {
-      json = JSON.stringify(
-        viewFor(this.state, viewer, { selfPriority: this.selfPriority }),
-      );
+      json = JSON.stringify(this.engine.view(viewer));
       cache.set(key, json);
     }
     if (json === ws.data.lastView) return;

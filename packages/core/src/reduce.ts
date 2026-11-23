@@ -1,13 +1,15 @@
 import { startClock, stopClock, stoppedClock } from "./clock.ts";
-import type { MeetingEvent } from "./events.ts";
+import type { MeetingEvent, SecretBallot } from "./events.ts";
 import {
   DEFAULT_CONFIG,
+  type HandCount,
   type Id,
   type MeetingState,
   type Millis,
   type StackEntry,
   type Vote,
 } from "./types.ts";
+import { actorName, emptyTally } from "./vote.ts";
 
 export function emptyMeeting(id: Id, title: string, at: Millis): MeetingState {
   return {
@@ -37,8 +39,14 @@ export function emptyMeeting(id: Id, title: string, at: Millis): MeetingState {
   };
 }
 
-/** Folds a whole log. The first event must be `meeting.created`. */
-export function replay(events: Iterable<MeetingEvent>): MeetingState | null {
+/**
+ * Folds a whole log, then the secret ballots kept beside it. The first event
+ * must be `meeting.created`.
+ */
+export function replay(
+  events: Iterable<MeetingEvent>,
+  secretBallots: Iterable<SecretBallot> = [],
+): MeetingState | null {
   let state: MeetingState | null = null;
   for (const event of events) {
     if (event.type === "meeting.created") {
@@ -47,6 +55,8 @@ export function replay(events: Iterable<MeetingEvent>): MeetingState | null {
       state = reduce(state, event);
     }
   }
+  if (!state) return null;
+  for (const ballot of secretBallots) state = applySecretBallot(state, ballot);
   return state;
 }
 
@@ -152,16 +162,22 @@ function applyEvent(s: MeetingState, e: MeetingEvent): MeetingState {
             joinedAt: e.at,
             removedAt: null,
             voting: false,
+            method: "device",
+            room:
+              e.participant.location === "room"
+                ? (s.config.rooms[0] ?? null)
+                : null,
           },
         },
       };
     case "participant.updated": {
       const p = s.participants[e.id];
       if (!p) return s;
-      return {
-        ...s,
-        participants: { ...s.participants, [e.id]: { ...p, ...e.changes } },
-      };
+      const next = { ...p, ...e.changes };
+      // Remote participants aren't in a room; someone arriving lands in the first.
+      if (next.location === "remote") next.room = null;
+      else if (next.room === null) next.room = s.config.rooms[0] ?? null;
+      return { ...s, participants: { ...s.participants, [e.id]: next } };
     }
     case "participant.removed": {
       const p = s.participants[e.id];
@@ -187,6 +203,17 @@ function applyEvent(s: MeetingState, e: MeetingEvent): MeetingState {
       return {
         ...s,
         participants: { ...s.participants, [e.id]: { ...p, voting: e.voting } },
+      };
+    }
+    case "participant.voting_set": {
+      const p = s.participants[e.id];
+      if (!p) return s;
+      return {
+        ...s,
+        participants: {
+          ...s.participants,
+          [e.id]: { ...p, method: e.method, room: e.room },
+        },
       };
     }
 
@@ -302,8 +329,12 @@ function applyEvent(s: MeetingState, e: MeetingEvent): MeetingState {
             openedAt: e.at,
             closedAt: null,
             ballots: {},
-            hand: null,
+            secretCast: {},
+            secretTally: emptyTally(),
+            handCounts: [],
             result: null,
+            announced: null,
+            revisions: [],
           },
         },
         display: { ...s.display, voteId: e.vote.id },
@@ -320,15 +351,46 @@ function applyEvent(s: MeetingState, e: MeetingEvent): MeetingState {
           },
         },
       }));
-    case "vote.hand_counted":
-      return patchOpenVote(s, e.voteId, (v) => ({ ...v, hand: e.tally }));
+    case "vote.secret_cast":
+      return patchOpenVote(s, e.voteId, (v) => ({
+        ...v,
+        secretCast: { ...v.secretCast, [e.participantId]: e.at },
+      }));
+    case "vote.hand_entered": {
+      const v = s.votes[e.voteId];
+      if (!v || v.status === "cancelled") return s;
+      const entry: HandCount = {
+        ...e.entry,
+        enteredBy: actorName(e.actor),
+        at: e.at,
+        afterClose: v.status === "closed",
+      };
+      return patchVote(s, v.id, { handCounts: [...v.handCounts, entry] });
+    }
     case "vote.closed":
       return patchOpenVote(s, e.voteId, (v) => ({
         ...v,
         status: "closed",
         closedAt: e.at,
         result: e.result,
+        announced: e.result,
       }));
+    case "vote.result_revised": {
+      const v = s.votes[e.voteId];
+      if (!v || v.status !== "closed") return s;
+      return patchVote(s, v.id, {
+        result: e.result,
+        revisions: [
+          ...v.revisions,
+          {
+            result: e.result,
+            at: e.at,
+            by: actorName(e.actor),
+            entryId: e.entryId,
+          },
+        ],
+      });
+    }
     case "vote.cancelled": {
       const next = patchOpenVote(s, e.voteId, (v) => ({
         ...v,
@@ -353,6 +415,34 @@ function patchOpenVote(
   const vote = s.votes[id];
   if (!vote || vote.status !== "open") return s;
   return { ...s, votes: { ...s.votes, [id]: f(vote) } };
+}
+
+function patchVote(
+  s: MeetingState,
+  id: Id,
+  changes: Partial<Vote>,
+): MeetingState {
+  const vote = s.votes[id];
+  if (!vote) return s;
+  return { ...s, votes: { ...s.votes, [id]: { ...vote, ...changes } } };
+}
+
+/**
+ * Adds a secret ballot's choice to its vote's tally. Secret ballots are kept
+ * apart from the log (see `SecretBallot`); they're applied as they're cast,
+ * and after the whole log on load.
+ */
+export function applySecretBallot(
+  s: MeetingState,
+  ballot: SecretBallot,
+): MeetingState {
+  const vote = s.votes[ballot.voteId];
+  if (!vote) return s;
+  const secretTally = {
+    ...vote.secretTally,
+    [ballot.choice]: vote.secretTally[ballot.choice] + 1,
+  };
+  return patchVote(s, vote.id, { secretTally });
 }
 
 /**

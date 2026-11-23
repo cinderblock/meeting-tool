@@ -264,6 +264,8 @@ function VoteLayout({ vote }: { vote: VoteView }) {
   );
   const rollRef = useShrinkToFit<HTMLElement>(JSON.stringify(vote.roster));
   const result = vote.result;
+  const byHand = vote.rooms.reduce((n, r) => n + r.handVoters, 0);
+  const onDevices = vote.eligible - byHand;
   return (
     <main className={`d-vote ${open ? "" : "closed"}`}>
       <section className="d-panel d-vote-question" ref={questionRef}>
@@ -285,16 +287,19 @@ function VoteLayout({ vote }: { vote: VoteView }) {
             <div className="d-label">Ballots in</div>
             <div className="d-vote-count tabular">
               {vote.cast}
-              <span className="faint"> / {vote.eligible}</span>
+              <span className="faint"> / {onDevices}</span>
             </div>
             <div className="progress">
               <div
                 style={{
-                  width: `${(vote.cast / Math.max(1, vote.eligible)) * 100}%`,
+                  width: `${(vote.cast / Math.max(1, onDevices)) * 100}%`,
                 }}
               />
             </div>
-            <div className="d-vote-hint">Vote on your phone</div>
+            <div className="d-vote-hint">
+              Vote on your phone
+              {byHand > 0 && ` · ${byHand} voting by hand`}
+            </div>
           </>
         ) : result ? (
           <>
@@ -302,9 +307,13 @@ function VoteLayout({ vote }: { vote: VoteView }) {
             <TallyBars tally={result.total} />
             {result.hand && (
               <div className="d-vote-hint tabular">
-                Includes a room count of{" "}
-                {result.hand.yes + result.hand.no + result.hand.abstain}
+                Includes{" "}
+                {result.hand.yes + result.hand.no + result.hand.abstain} counted
+                by hand
               </div>
+            )}
+            {vote.revisions.length > 0 && (
+              <div className="d-vote-hint">Corrected after closing</div>
             )}
           </>
         ) : null}

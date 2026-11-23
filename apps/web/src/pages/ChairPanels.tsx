@@ -12,6 +12,7 @@ import {
 import {
   confirmTwice,
   fromMinutes,
+  Segmented,
   minutes,
   Person,
   type Run,
@@ -592,6 +593,7 @@ export function ParticipantsPanel({
   const room = people.filter((p) => p.location === "room").length;
   const voting = people.filter((p) => p.voting).length;
   const anyone = view.meeting.config.voterEligibility === "anyone";
+  const rooms = view.meeting.config.rooms;
   return (
     <details className="card">
       <summary>
@@ -621,8 +623,14 @@ export function ParticipantsPanel({
       <ul className="list">
         {shown.map((p) => (
           <li key={p.id}>
-            <span style={{ flex: 1, minWidth: 0 }}>
+            <span
+              className="stack-v"
+              style={{ flex: 1, minWidth: 0, gap: "0.25rem" }}
+            >
               <Person person={p} />
+              {(anyone || p.voting) && p.location === "room" && (
+                <VotingMethod person={p} rooms={rooms} run={run} />
+              )}
             </span>
             {!anyone && (
               <button
@@ -657,6 +665,95 @@ export function ParticipantsPanel({
         ))}
       </ul>
     </details>
+  );
+}
+
+type Participant = NonNullable<MeetingView["officer"]>["participants"][number];
+
+/**
+ * How an in-room voter votes, and in which room: one method each, so a hand
+ * voter can't also vote in the app. A change applies from the next vote.
+ */
+function VotingMethod({
+  person,
+  rooms,
+  run,
+}: {
+  person: Participant;
+  rooms: string[];
+  run: Run;
+}) {
+  const set = (method: "device" | "hand", room: string | null) =>
+    run({ type: "participant.set_voting", id: person.id, method, room });
+  return (
+    <span className="row" style={{ gap: "0.4rem" }}>
+      <Segmented
+        label={`How ${person.name} votes`}
+        value={person.method}
+        onChange={(m) => set(m, person.room ?? rooms[0] ?? null)}
+        options={[
+          ["device", "In the app"],
+          ["hand", "By hand"],
+        ]}
+      />
+      {rooms.length > 1 && (
+        <Segmented
+          label={`Room for ${person.name}`}
+          value={person.room ?? ""}
+          onChange={(room) => set(person.method, room)}
+          options={rooms.map((r) => [r, r] as const)}
+        />
+      )}
+    </span>
+  );
+}
+
+/** The rooms hand counts are kept for. The first is where arrivals land. */
+function RoomsSetting({ rooms, run }: { rooms: string[]; run: Run }) {
+  const [name, setName] = useState("");
+  const setRooms = (next: string[]) =>
+    run({ type: "meeting.configure", config: { rooms: next } });
+  return (
+    <div>
+      <span>Rooms</span>
+      <p className="small faint" style={{ margin: "0.2rem 0 0.4rem" }}>
+        Hand counts are kept per room. Add one for an overflow room.
+      </p>
+      <ul className="list">
+        {rooms.map((r) => (
+          <li key={r}>
+            <span style={{ flex: 1 }}>{r}</span>
+            {rooms.length > 1 && (
+              <button
+                className="btn-small btn-danger"
+                onClick={() => setRooms(rooms.filter((x) => x !== r))}
+              >
+                ✕
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {rooms.length < 10 && (
+        <form
+          className="row"
+          style={{ flexWrap: "nowrap", marginTop: "0.4rem" }}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await setRooms([...rooms, name.trim()])) setName("");
+          }}
+        >
+          <input
+            value={name}
+            maxLength={40}
+            onChange={(e) => setName(e.target.value)}
+            aria-label="New room"
+            placeholder="Overflow room"
+          />
+          <button disabled={!name.trim()}>Add room</button>
+        </form>
+      )}
+    </div>
   );
 }
 
@@ -831,6 +928,7 @@ export function SettingsPanel({ view, run }: { view: MeetingView; run: Run }) {
             </option>
           </select>
         </label>
+        <RoomsSetting rooms={config.rooms} run={run} />
         <label className="inline">
           <input
             type="checkbox"

@@ -50,6 +50,13 @@ export interface AgendaItem {
 
 export type Location = "room" | "remote";
 
+/**
+ * How a participant votes: in the app, or by hand (a raised hand or placard)
+ * counted by tellers in their room. One method each, so nobody is counted
+ * twice. Remote participants always vote on a device.
+ */
+export type VotingMethod = "device" | "hand";
+
 export interface Participant {
   id: Id;
   name: string;
@@ -63,6 +70,9 @@ export interface Participant {
    * the member: joining from the room QR proves nothing about membership.
    */
   voting: boolean;
+  method: VotingMethod;
+  /** Which of `MeetingConfig.rooms` they're in; `null` when remote. */
+  room: string | null;
 }
 
 /**
@@ -156,6 +166,8 @@ export interface MeetingConfig {
    * anyone who joined. `anyone` is for informal meetings and testing.
    */
   voterEligibility: VoterEligibility;
+  /** Rooms counted separately by hand. The first is where people land by default. */
+  rooms: string[];
 }
 
 export type VoterEligibility = "credentialed" | "anyone";
@@ -166,6 +178,7 @@ export const DEFAULT_CONFIG: MeetingConfig = {
   selfPriorityEnabled: false,
   elmoThreshold: null,
   voterEligibility: "credentialed",
+  rooms: ["Main room"],
 };
 
 export interface Timer {
@@ -195,14 +208,17 @@ export const THRESHOLD_LABELS: Record<Threshold, string> = {
 
 /**
  * Who can see how each person voted. `roll_call`: everyone, including the
- * display, once the vote closes. `counted`: officers only. A true secret
- * ballot needs ballots stored apart from voters, and isn't built yet.
+ * display, once the vote closes. `counted`: officers only. `secret`: nobody;
+ * the log records only that someone voted, and each choice is stored apart,
+ * with no voter or time (see `SecretBallot`). Named ballots can be changed
+ * until the vote closes; secret ones can't, since nothing links them back.
  */
-export type BallotMode = "roll_call" | "counted";
+export type BallotMode = "roll_call" | "counted" | "secret";
 
 export const BALLOT_MODE_LABELS: Record<BallotMode, string> = {
   roll_call: "Roll call",
   counted: "Counted",
+  secret: "Secret",
 };
 
 export interface Tally {
@@ -211,15 +227,67 @@ export interface Tally {
   abstain: number;
 }
 
-export interface VoteResult {
-  /** Ballots cast in the app. */
-  app: Tally;
-  /** A hand or placard count entered by an officer, if any. */
+/** One room's part of a result. */
+export interface RoomResult {
+  room: string;
+  /** Eligible voters in the room when the vote opened, by any method. */
+  voters: number;
+  handVoters: number;
+  /** The room's current hand count, added to the total. */
   hand: Tally | null;
+  /** The room's current check count, shown for comparison only. */
+  check: Tally | null;
+}
+
+export interface VoteResult {
+  /** Ballots cast in the app, named and secret. */
+  app: Tally;
+  /** Every room's current hand count, summed; `null` if none was entered. */
+  hand: Tally | null;
+  rooms: RoomResult[];
   total: Tally;
   passed: boolean;
-  /** Eligible voters present when the vote closed. */
+  /** Eligible voters when the vote opened. */
   eligible: number;
+}
+
+/**
+ * `tally`: a count of the room's hand voters, added to the result. `check`: a
+ * count of everyone in the room (a show of hands to compare with the app),
+ * shown beside the result but never added to it.
+ */
+export type HandCountKind = "tally" | "check";
+
+/**
+ * A count entered by a teller. Never edited: a recount is a new entry that
+ * supersedes the room's current one, and says why.
+ */
+export interface HandCount {
+  id: Id;
+  room: string;
+  kind: HandCountKind;
+  tally: Tally;
+  supersedes: Id | null;
+  note: string;
+  enteredBy: string;
+  at: Millis;
+  /** Entered after the vote closed: a correction, which revised the result. */
+  afterClose: boolean;
+}
+
+/** A correction to a closed vote's result, kept beside the one announced. */
+export interface ResultRevision {
+  result: VoteResult;
+  at: Millis;
+  by: string;
+  /** The hand count that caused it. */
+  entryId: Id;
+}
+
+/** Who could vote when a vote opened, and how. */
+export interface VoterSnapshot {
+  method: VotingMethod;
+  room: string | null;
 }
 
 export type VoteStatus = "open" | "closed" | "cancelled";
@@ -241,11 +309,27 @@ export interface Vote {
   status: VoteStatus;
   openedAt: Millis;
   closedAt: Millis | null;
-  /** Participant id → their current ballot. Changeable until the vote closes. */
+  /** Frozen when the vote opens: participant id → how they vote on this one. */
+  voters: Record<Id, VoterSnapshot>;
+  /** The meeting's rooms when the vote opened. */
+  rooms: string[];
+  /** Named votes: participant id → their current ballot, changeable until close. */
   ballots: Record<Id, Ballot>;
-  hand: Tally | null;
-  /** Frozen when the vote closes, so the announced result never changes. */
+  /** Secret votes: who has voted, and when. Their choices are in `secretTally`. */
+  secretCast: Record<Id, Millis>;
+  /** Secret ballots, counted, with nothing linking them to voters. */
+  secretTally: Tally;
+  /** Every hand count entered, in order, superseded ones included. */
+  handCounts: HandCount[];
+  /**
+   * The current result: the one announced at close, frozen into `vote.closed`
+   * so replay never changes it, or the latest correction since.
+   */
   result: VoteResult | null;
+  /** The result as announced when the vote closed. */
+  announced: VoteResult | null;
+  /** Corrections after close, oldest first. */
+  revisions: ResultRevision[];
 }
 
 export type DisplayLayout = "standard" | "stack" | "agenda" | "message";

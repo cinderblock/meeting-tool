@@ -9,10 +9,13 @@ import type {
   MeetingConfig,
   Millis,
   Stance,
+  HandCountKind,
   Tally,
   Threshold,
   VoteChoice,
   VoteResult,
+  VoterSnapshot,
+  VotingMethod,
 } from "./types.ts";
 
 export interface NewAgendaItem {
@@ -65,6 +68,12 @@ export type EventBody =
   | { type: "participant.removed"; id: Id }
   | { type: "participant.credentialed"; id: Id; voting: boolean }
   | {
+      type: "participant.voting_set";
+      id: Id;
+      method: VotingMethod;
+      room: string | null;
+    }
+  | {
       type: "stack.requested";
       entry: {
         id: Id;
@@ -106,13 +115,31 @@ export type EventBody =
         question: string;
         threshold: Threshold;
         mode: BallotMode;
+        /** Who may vote, and how, frozen for this vote. */
+        voters: Record<Id, VoterSnapshot>;
+        rooms: string[];
       };
     }
-  /** A ballot, new or changed. An officer's actor means they entered it for someone. */
+  /** A named ballot, new or changed. An officer's actor means they entered it for someone. */
   | { type: "vote.cast"; voteId: Id; participantId: Id; choice: VoteChoice }
-  | { type: "vote.hand_counted"; voteId: Id; tally: Tally | null }
+  /** That someone cast a secret ballot. The choice is stored apart: see `SecretBallot`. */
+  | { type: "vote.secret_cast"; voteId: Id; participantId: Id }
+  | {
+      type: "vote.hand_entered";
+      voteId: Id;
+      entry: {
+        id: Id;
+        room: string;
+        kind: HandCountKind;
+        tally: Tally;
+        supersedes: Id | null;
+        note: string;
+      };
+    }
   /** Carries the result as announced, so it never changes on replay. */
   | { type: "vote.closed"; voteId: Id; result: VoteResult }
+  /** A hand count entered after close changed the result. */
+  | { type: "vote.result_revised"; voteId: Id; result: VoteResult; entryId: Id }
   | { type: "vote.cancelled"; voteId: Id }
   | { type: "display.changed"; changes: Partial<DisplayState> };
 
@@ -122,3 +149,17 @@ export type MeetingEvent = EventBody & { at: Millis; actor: Actor };
 
 /** A stored event, with its position in the log. */
 export type LoggedEvent = MeetingEvent & { seq: number };
+
+/**
+ * A secret ballot's choice. Stored apart from the event log, with no voter, no
+ * time and no order, and applied to the tally after the log on load. The log's
+ * `vote.secret_cast` says only that someone voted.
+ *
+ * This keeps choices from other members and from anyone reading an export. It
+ * doesn't keep them from whoever runs the server: they could log choices as
+ * they arrive. Contested elections belong on a dedicated tool.
+ */
+export interface SecretBallot {
+  voteId: Id;
+  choice: VoteChoice;
+}

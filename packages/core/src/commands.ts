@@ -37,6 +37,7 @@ const count = v.pipe(
   v.maxValue(100_000),
 );
 const tally = v.strictObject({ yes: count, no: count, abstain: count });
+const room = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40));
 const tier = v.picklist([
   "first_on_item",
   "fewer_on_item",
@@ -69,6 +70,17 @@ export const CommandSchema = v.variant("type", [
         v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1))),
       ),
       voterEligibility: v.optional(v.picklist(["credentialed", "anyone"])),
+      rooms: v.optional(
+        v.pipe(
+          v.array(room),
+          v.minLength(1),
+          v.maxLength(10),
+          v.check(
+            (rs) => new Set(rs).size === rs.length,
+            "Room names must be unique",
+          ),
+        ),
+      ),
     }),
   }),
   cmd("meeting.start", {}),
@@ -121,6 +133,12 @@ export const CommandSchema = v.variant("type", [
   cmd("participant.remove", { id }),
   /** The credentials desk: may this person vote? */
   cmd("participant.credential", { id, voting: v.boolean() }),
+  /** The credentials desk: votes in the app or by hand, and in which room. */
+  cmd("participant.set_voting", {
+    id,
+    method: v.picklist(["device", "hand"]),
+    room: v.nullable(room),
+  }),
 
   cmd("stack.request", {
     /** Defaults to the current agenda item. */
@@ -172,7 +190,7 @@ export const CommandSchema = v.variant("type", [
     /** Exactly what's being voted on: the motion as moved, verbatim. */
     question: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2000)),
     threshold: v.optional(v.picklist(["majority", "two_thirds", "unanimous"])),
-    mode: v.optional(v.picklist(["roll_call", "counted"])),
+    mode: v.optional(v.picklist(["roll_call", "counted", "secret"])),
     /** Defaults to the current agenda item, if there is one. */
     itemId: v.optional(v.nullable(id)),
   }),
@@ -182,8 +200,18 @@ export const CommandSchema = v.variant("type", [
     choice: v.picklist(["yes", "no", "abstain"]),
     participantId: v.optional(id),
   }),
-  /** A hand or placard count from the room, replacing any earlier one. */
-  cmd("vote.hand_count", { voteId: id, tally: v.nullable(tally) }),
+  /**
+   * A teller's count from one room. A recount names the entry it supersedes
+   * (the room's current one) and says why in `note`.
+   */
+  cmd("vote.hand_enter", {
+    voteId: id,
+    room,
+    kind: v.picklist(["tally", "check"]),
+    tally,
+    supersedes: v.nullable(id),
+    note: text(500),
+  }),
   cmd("vote.close", { voteId: id }),
   cmd("vote.cancel", { voteId: id }),
 
@@ -241,6 +269,7 @@ export const PERMISSIONS: Record<CommandType, "chair" | "officer" | "member"> =
     "participant.update": "member",
     "participant.remove": "officer",
     "participant.credential": "officer",
+    "participant.set_voting": "officer",
     "stack.request": "member",
     "stack.withdraw": "member",
     "stack.remove": "officer",
@@ -260,7 +289,7 @@ export const PERMISSIONS: Record<CommandType, "chair" | "officer" | "member"> =
     "timer.delete": "officer",
     "vote.open": "officer",
     "vote.cast": "member",
-    "vote.hand_count": "officer",
+    "vote.hand_enter": "officer",
     "vote.close": "officer",
     "vote.cancel": "officer",
     "display.set": "officer",

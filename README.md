@@ -152,8 +152,18 @@ apps/web        React + Vite: display, member, chair and host pages
 - **HTTPS only for phones.** Join and pairing links are always HTTPS; plain HTTP from
   another device is redirected. The server listens on loopback by default.
 - **Member sessions are not voting credentials.** Anyone with the link can join the
-  stack; an officer credentials who may vote. There's no secret ballot yet: in a
-  _counted_ vote officers can see who voted how, and the log records it.
+  stack; an officer credentials who may vote, and how: in the app or by hand, in
+  which room. A vote freezes that list when it opens, so nobody is counted twice.
+- **Hand counts are appended, never edited.** Tellers enter a count per room; a
+  recount supersedes the room's current count and says why. After a vote closes,
+  only the chair can correct it, and the result as announced stays on record beside
+  each correction. Results show each source (the app, each room's hand count, any
+  check count) and the total.
+- **Ballots are counted, roll call or secret**, chosen per vote. Named ballots can
+  change until the vote closes. A secret ballot is final: the log records only
+  _that_ someone voted, and the choice is stored apart with no voter or time. That
+  protects it from other members and from anyone reading an export, not from whoever
+  runs the server.
 - **`data/host.sqlite` is sensitive**: it holds the tunnel token and Slack webhook.
 - **Text that doesn't fit is reported.** Every screen checks itself for cropped or
   overflowing text and reports it to the host console.

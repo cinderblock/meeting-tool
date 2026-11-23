@@ -4,6 +4,7 @@ import {
   VOTE_CHOICES,
   type Tally,
   type VoteChoice,
+  type VoteResult,
   type VoteSummary,
 } from "@meeting/core";
 
@@ -20,6 +21,47 @@ export function ruleText(vote: Pick<VoteSummary, "threshold" | "mode">) {
       ? "Unanimous"
       : `${THRESHOLD_LABELS[vote.threshold]} of votes cast`;
   return `${threshold} · ${BALLOT_MODE_LABELS[vote.mode]}`;
+}
+
+export const tallyText = (t: Tally) =>
+  `${t.yes} yes · ${t.no} no · ${t.abstain} abstain`;
+
+const size = (t: Tally) => t.yes + t.no + t.abstain;
+
+/**
+ * Where the total came from: the app, then each room's hand count, with any
+ * check count beside it. The combined number is always explainable.
+ */
+export function ResultSources({ result }: { result: VoteResult }) {
+  return (
+    <ul className="sources small tabular">
+      <li>
+        <span>In the app</span>
+        <span>{tallyText(result.app)}</span>
+      </li>
+      {result.rooms
+        .filter((r) => r.hand || r.check)
+        .map((r) => (
+          <li key={r.room}>
+            <span>{r.room}, by hand</span>
+            <span>
+              {r.hand ? tallyText(r.hand) : "not counted"}
+              {r.check && (
+                <span className="faint">
+                  {" "}
+                  · check count {size(r.check)} of {r.voters}:{" "}
+                  {tallyText(r.check)}
+                </span>
+              )}
+            </span>
+          </li>
+        ))}
+      <li className="faint">
+        <span>Eligible</span>
+        <span>{result.eligible}</span>
+      </li>
+    </ul>
+  );
 }
 
 export function ResultBadge({ passed }: { passed: boolean }) {
