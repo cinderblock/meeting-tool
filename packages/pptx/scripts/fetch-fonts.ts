@@ -15,7 +15,10 @@ mkdirSync(dir, { recursive: true });
 const downloads = new Map<string, Promise<Uint8Array>>();
 
 async function sha256(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    bytes as Uint8Array<ArrayBuffer>,
+  );
   return Buffer.from(digest).toString("hex");
 }
 

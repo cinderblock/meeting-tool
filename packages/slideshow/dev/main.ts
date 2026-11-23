@@ -1,14 +1,13 @@
 // Dev harness: compiles a test deck in the browser and plays it. Arrow keys / space step;
 // window.player is there for scripted checks (see dev/drive.ts).
 import { compilePptx } from "@meeting/pptx";
+import { browserCompileOptions } from "@meeting/pptx/web";
 import { Player } from "../src/index.ts";
 
 const name = new URLSearchParams(location.search).get("deck") ?? "basics.pptx";
 const bytes = new Uint8Array(await (await fetch(`/${name}`)).arrayBuffer());
 const t0 = performance.now();
-const { deck, files } = compilePptx(bytes, {
-  parseXml: (text) => new DOMParser().parseFromString(text, "application/xml"),
-});
+const { deck, files } = await compilePptx(bytes, browserCompileOptions());
 const compileMs = Math.round(performance.now() - t0);
 for (const w of deck.warnings) console.warn(w);
 

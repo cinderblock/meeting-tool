@@ -73,6 +73,10 @@
       },
       "devDependencies": {
         "@xmldom/xmldom": "^0.9.8",
+        "vite": "^8.3.5",
+      },
+      "peerDependencies": {
+        "vite": "^8.3.5",
       },
     },
     "packages/slideshow": {
