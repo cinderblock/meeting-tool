@@ -160,8 +160,19 @@ describe("slides", () => {
     await display.screenshot({ path: join(SHOTS, "04-from-phone.png") });
     await phone.screenshot({ path: join(SHOTS, "05-phone.png") });
 
-    await console_.getByRole("button", { name: "Stop", exact: true }).click();
+    // The presenter jumps to their last slide and ends the deck themselves; the
+    // display goes back to the meeting and their control ends with it.
+    await phone.getByRole("button", { name: "Go to…" }).click();
+    await phone.getByRole("button", { name: /^6\. / }).click();
+    await chair.until((v) => v.display.presentation?.slide === 5);
+    await phone.getByRole("button", { name: "End", exact: true }).click();
     await chair.until((v) => v.display.presentation === null);
+    expect(chair.view!.decks[0]!.presenterId).toBeNull();
+    await phone
+      .getByRole("button", { name: "End", exact: true })
+      .waitFor({ state: "detached" });
+    await settle(display);
+    expect(await display.locator(".slide-stage").count()).toBe(0);
 
     // A PDF: one slide per page, drawn with pdf.js in the chair's browser.
     const pdf = join(dataDir, "two-pages.pdf");

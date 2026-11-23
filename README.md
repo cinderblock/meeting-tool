@@ -62,8 +62,7 @@ picture. The deck is prepared in that browser (PowerPoint decks are laid out wit
 fonts below, PDFs drawn page by page) and uploaded; **Present** puts it full-screen on the
 display, with PowerPoint's transitions and animations. **Next**, **Back** and **Go to…**
 step through builds and slides, and every screen follows, including one that joins late.
-Choose a **Presenter** to give a member the same controls, their speaker notes and a
-timer on their phone.
+Choose a **Presenter** to give a member the same controls, their speaker notes and a timer on their phone, for that one deck. Next on the last build reads **End** and finishes the deck, back to the meeting view; officers can **Stop** it any time. Either way the presenter's control ends with it.
 
 - Fonts: PowerPoint's fonts can't be shipped, so text is drawn with stand-ins that keep
   the same widths where one exists (Carlito for Calibri, Liberation for Arial and Times,

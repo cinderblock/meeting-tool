@@ -476,15 +476,23 @@ function applyEvent(s: MeetingState, e: MeetingEvent): MeetingState {
         },
       };
     }
-    case "presentation.stopped":
+    case "presentation.stopped": {
+      // However it ends, the speaker's control of the deck ends with it; an
+      // officer chooses a presenter again to hand it back.
+      const deckId = s.display.presentation?.deckId;
+      const deck = deckId ? s.decks[deckId] : undefined;
       return {
         ...s,
+        decks: deck
+          ? { ...s.decks, [deck.id]: { ...deck, presenterId: null } }
+          : s.decks,
         display: {
           ...s.display,
           presentation: null,
           layout: s.display.layout === "slides" ? "standard" : s.display.layout,
         },
       };
+    }
   }
 }
 

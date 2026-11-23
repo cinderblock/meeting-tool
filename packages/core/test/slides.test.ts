@@ -33,7 +33,7 @@ const at = (h: Harness) => {
 };
 
 describe("presentations", () => {
-  test("next walks build steps, skips hidden slides, and stops at the end", () => {
+  test("next walks build steps, skips hidden slides, and ends after the last", () => {
     const h = withDeck();
     h.run(FACILITATOR, { type: "presentation.start", deckId: "d1" });
     expect(h.state.display.layout).toBe("slides");
@@ -52,9 +52,9 @@ describe("presentations", () => {
       [3, 0], // the hidden slide is skipped
       [3, 1],
     ]);
-    expect(
-      h.try(FACILITATOR, { type: "presentation.step", direction: "next" }).ok,
-    ).toBe(false);
+    next();
+    expect(h.state.display.presentation).toBeNull();
+    expect(h.state.display.layout).toBe("standard");
   });
 
   test("back undoes a step, then lands on the previous slide with its builds done", () => {
@@ -76,6 +76,30 @@ describe("presentations", () => {
     expect(h.try(member(ben), step).ok).toBe(false);
     // Members can't start, stop or add decks.
     expect(h.try(member(ana), { type: "presentation.stop" }).ok).toBe(false);
+  });
+
+  test("the presenter can end their deck, and their control ends with it", () => {
+    const h = withDeck();
+    const ana = h.person("Ana");
+    h.run(CHAIR, { type: "deck.update", deckId: "d1", presenterId: ana });
+    h.run(FACILITATOR, { type: "presentation.start", deckId: "d1", slide: 3 });
+    const step = { type: "presentation.step", direction: "next" };
+    h.run(member(ana), step); // the last build
+    h.run(member(ana), step); // past the end
+    expect(h.state.display.presentation).toBeNull();
+    expect(h.state.decks.d1?.presenterId).toBeNull();
+    // Presented again, it's the officers' until a presenter is chosen again.
+    h.run(FACILITATOR, { type: "presentation.start", deckId: "d1" });
+    expect(h.try(member(ana), step).ok).toBe(false);
+  });
+
+  test("an officer stopping the deck also ends the presenter's control", () => {
+    const h = withDeck();
+    const ana = h.person("Ana");
+    h.run(CHAIR, { type: "deck.update", deckId: "d1", presenterId: ana });
+    h.run(FACILITATOR, { type: "presentation.start", deckId: "d1" });
+    h.run(FACILITATOR, { type: "presentation.stop" });
+    expect(h.state.decks.d1?.presenterId).toBeNull();
   });
 
   test("triggers must be on the current slide, and each one counts", () => {

@@ -1,7 +1,7 @@
 // Slides on the officer console: upload a deck (compiled in this browser), attach it to
 // an agenda item, choose who may drive it from their phone, and present it.
 import { useRef, useState } from "react";
-import type { DeckInfo, MeetingView } from "@meeting/core";
+import { nextPosition, type DeckInfo, type MeetingView } from "@meeting/core";
 import { confirmTwice, Segmented, type Run } from "../components/bits.tsx";
 import { ACCEPTED, uploadDeck } from "../lib/decks.ts";
 
@@ -241,7 +241,8 @@ export function PresentControls({
             void run({ type: "presentation.step", direction: "next" })
           }
         >
-          Next
+          {/* Past the last build, Next ends the deck and the presenter's control. */}
+          {nextPosition(deck, at) ? "Next" : "End"}
         </button>
       </div>
       <div className="row small">

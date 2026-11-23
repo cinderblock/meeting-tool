@@ -31,7 +31,7 @@ same player as one-layer-per-page decks.
   and media. Notes: officers and the deck's presenter. The original: stored, never served.
 - **The meeting owns the position.** `display.presentation` = (deck, slide, step, last
   trigger); `presentation.step/goto/trigger` come from officers or the deck's presenter.
-  Screens converge on it (`Player.show`): one step forward animates once the engine is
+  Next past the last build ends the presentation, and any end (that, or an officer stopping it) clears the deck\'s presenter (Cameron, 2026-11-23). Screens converge on it (`Player.show`): one step forward animates once the engine is
   idle, back rewinds, anything else jumps. PowerPoint's timed auto-advance is off.
 - **Collabora's engine is vendored verbatim**, not rewritten: the needed files from
   `browser/src/slideshow/` copied unchanged, pinned to an upstream commit, and joined into

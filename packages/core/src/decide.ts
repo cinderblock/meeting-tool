@@ -608,12 +608,11 @@ function decideBodies(
         c.direction === "next"
           ? nextPosition(deck, at)
           : previousPosition(deck, at);
-      if (!to)
-        refuse(
-          c.direction === "next"
-            ? "That's the end of the deck."
-            : "That's the start of the deck.",
-        );
+      // Next past the end ends the presentation, as a slide show ends; the
+      // presenter's control ends with it (see presentation.stopped).
+      if (!to && c.direction === "next")
+        return [{ type: "presentation.stopped" }];
+      if (!to) refuse("That's the start of the deck.");
       return [{ type: "presentation.moved", slide: to!.slide, step: to!.step }];
     }
     case "presentation.goto": {
