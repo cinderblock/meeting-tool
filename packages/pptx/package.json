@@ -11,6 +11,9 @@
     "fflate": "^0.8.3"
   },
   "devDependencies": {
-    "@xmldom/xmldom": "^0.9.8"
+    "@types/pngjs": "^6.0.5",
+    "@xmldom/xmldom": "^0.9.8",
+    "pixelmatch": "^8.0.0",
+    "pngjs": "^7.0.0"
   }
 }

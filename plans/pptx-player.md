@@ -82,6 +82,16 @@ same player as one-layer-per-page decks.
 - Headless Chrome needs `--use-angle=swiftshader --enable-unsafe-swiftshader` for WebGL2.
 - PowerPoint COM positions are points (16:9 slide is 720×405 pt); `Presentations.Add(0)`
   keeps PowerPoint off screen. It must not already be running (COM would attach).
+- **PowerPoint's PNG export dithers** to a 256-colour palette when it can (`#E9EBF5` becomes
+  a speckle of three colours); `Slide.Export(..., 'BMP')` is exact. The deck generators
+  export BMP and convert to PNG (`test/decks/common.ps1`); `basics-*.png` are still dithered.
+- **Autofit can't be produced over COM**: every route tried (text before/after AutoSize,
+  re-set text, toggle, resize, export first, read `Font.Size`, reopen and re-save) saves a
+  bare `<a:normAutofit/>`. Stored `fontScale` coverage must come from real decks.
+- `PageSetup.SlideSize = ppSlideSizeOnScreen16x9` after `Presentations.Add` scales the
+  master's text by 75 % (body 21 pt, text box 13.5 pt).
+- The stub renderer's text is invisible in the fidelity renders (EMU font sizes, the
+  Chrome quirk above), so text slides score low only because they're mostly white.
 
 ## Progress
 
@@ -91,6 +101,9 @@ same player as one-layer-per-page decks.
       split, stub renderer), dev harness (`bun run dev` + `bun dev/drive.ts`). Verified in
       headless Chrome on basics.pptx: all 5 clicks of slides 2–3 step correctly, exits
       hide, the motion path moves, back/jump/trigger work.
+- [x] Fidelity harness: deck generators `test/decks/make-*.ps1` (text, shapes, fills,
+      pictures, tables, themes: 66 slides), `bun run test:fidelity` (`test/fidelity/`),
+      baseline from the stub (mean tolerant 16.07 %).
 
 ## Open questions
 
