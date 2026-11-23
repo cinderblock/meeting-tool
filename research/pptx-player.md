@@ -12,7 +12,9 @@ LibreOffice can be ported (keeping each file's header).
 - Collabora Online's read-only mirror `online.mirror` at `351123a` (2026-11-23)
 - ONLYOFFICE `sdkjs` at `9d21388` (2026-10-15)
 
-The prototype and test deck are in [`pptx-player/`](pptx-player/).
+The prototype has since grown into [`packages/pptx`](../packages/pptx/) (the build is tracked in
+[`plans/pptx-player.md`](../plans/pptx-player.md)); the test deck is in
+[`packages/pptx/test/decks/`](../packages/pptx/test/decks/).
 
 ## TL;DR
 
@@ -59,7 +61,7 @@ The tiers below are ordered by how often that content shows up, not by spec orde
 
 | Area                                                              | What it involves                                                                                                                                                                                      | Notes                                                                                                                    |
 | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Package and inheritance                                           | slide → layout → master → theme; placeholder matching by `idx`, then by `type`                                                                                                                        | Prototype does this ([`deck.ts`](pptx-player/prototype/deck.ts))                                                         |
+| Package and inheritance                                           | slide → layout → master → theme; placeholder matching by `idx`, then by `type`                                                                                                                        | Prototype does this (now [`slides.ts`](../packages/pptx/src/slides.ts))                                                  |
 | Colour                                                            | scheme colours, colour map, and the transforms (`lumMod`, `lumOff`, `tint`, `shade`, `alpha`, ...)                                                                                                    | Port from `oox/source/drawingml/color.cxx`                                                                               |
 | Fills and lines                                                   | solid, gradient (linear and path), picture fills with stretch, tile and crop; dashes and arrowheads; theme style refs (`p:style`)                                                                     |                                                                                                                          |
 | Geometry                                                          | 187 presets via `presetShapeDefinitions.xml` and its guide formulas, plus custom geometry                                                                                                             | ECMA ships the XML (LibreOffice: `oox/source/drawingml/customshapes/`). PPTX2HTML (MIT) has it as data with an evaluator |
@@ -147,26 +149,27 @@ size and timing files myself.
 
 ## Prototype: PPTX timing → Collabora's JSON, with no LibreOffice
 
-It's in [`pptx-player/prototype/`](pptx-player/prototype/). Run it with
+It was in `research/pptx-player/prototype/` (commit `aab09fb`), now superseded by
+`packages/pptx`. Run it with
 `bun install && bun inspect.ts ../fixtures/test-deck.pptx` (add `--json` for the engine
 JSON).
 
-- **[`make-test-deck.ps1`](pptx-player/prototype/make-test-deck.ps1)** drives desktop
+- **[`make-basics.ps1`](../packages/pptx/test/decks/make-basics.ps1)** drives desktop
   PowerPoint over COM, hidden, to author a made-up deck. The deck has:
   - a paragraph build, fly-in after previous, spin, a fade exit, a motion path with
     previous, grow/shrink, a click trigger, an overflowing autofit body, and
     Fade/Push/Wipe/Morph transitions.
 
   It exports PowerPoint's own render of each slide as a reference PNG
-  ([`fixtures/`](pptx-player/fixtures/)). That's the fidelity harness's reference side,
+  ([`test/decks/`](../packages/pptx/test/decks/)). That's the fidelity harness's reference side,
   and it works. Desktop PowerPoint here is only an authoring and reference tool, never
   the player.
 
-- **[`ooxml.ts`](pptx-player/prototype/ooxml.ts)** reads the package, relationships and
+- **[`ooxml.ts`](../packages/pptx/src/ooxml.ts)** reads the package, relationships and
   `mc:AlternateContent`, using the browser DOM API (xmldom in Bun).
-  **[`deck.ts`](pptx-player/prototype/deck.ts)** builds the slide tree: placeholder boxes
+  **[`deck.ts`](../packages/pptx/src/slides.ts)** builds the slide tree: placeholder boxes
   inherited from layout or master, paragraphs with levels, autofit, transitions.
-- **[`timing.ts`](pptx-player/prototype/timing.ts)** converts `<p:timing>` to the
+- **[`timing.ts`](../packages/pptx/src/timing.ts)** converts `<p:timing>` to the
   `AnimationNodeInfo` tree and click steps. It ports LibreOffice's attribute and filter
   tables (`pptfilterhelpers.cxx`) and the main and interactive sequence fix-ups
   (`timenode.cxx` `fixMainSequenceTiming`/`fixInteractiveSequenceTiming`).
@@ -193,7 +196,7 @@ naming (`s<spid>`, `s<spid>.p<n>`), which is fine because we write both sides.
 1. **PowerPoint stores autofit results; it doesn't refit when rendering.** The test
    deck's body was set to shrink-on-overflow over COM. The XML has a bare
    `<a:normAutofit/>` with no `fontScale`, and PowerPoint's own export
-   ([`test-deck-4.png`](pptx-player/fixtures/test-deck-4.png)) shows the text
+   ([`basics-4.png`](../packages/pptx/test/decks/basics-4.png)) shows the text
    overflowing, unshrunk. So the player should apply the stored `fontScale` and
    `lnSpcReduction` and not run its own fitting. LibreOffice does run its own, which is
    one reason its renders differ. Only recompute when the values are missing _and_ the
@@ -257,7 +260,7 @@ play    ─► ported Collabora engine: rasterise each SVG to an ImageBitmap at 
   upload.
 
 - **Fidelity testing:**
-  - The reference is PowerPoint's own render: `make-test-deck.ps1` already exports
+  - The reference is PowerPoint's own render: `make-basics.ps1` already exports
     per-slide PNGs, hidden. `Presentation.CreateVideo` could give frame references for
     animations.
   - Compare our layers rasterised in headless Chrome (the repo already runs

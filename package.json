@@ -12,7 +12,7 @@
     "build": "bun run --filter '@meeting/web' build",
     "start": "bun run build && bun run --filter '@meeting/server' start",
     "test": "bun test",
-    "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web && bun run --filter '@meeting/desktop' typecheck && bun run --filter '@meeting/cloud' typecheck",
+    "typecheck": "tsc -p packages/core && tsc -p packages/slideshow && tsc -p packages/pptx && tsc -p apps/server && tsc -p apps/web && bun run --filter '@meeting/desktop' typecheck && bun run --filter '@meeting/cloud' typecheck",
     "check": "bun run typecheck && bun run fmt:check && bun test && bun run test:layout",
     "fmt": "oxfmt --write .",
     "fmt:check": "oxfmt --check .",

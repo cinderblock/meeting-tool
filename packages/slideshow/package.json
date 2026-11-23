@@ -1,0 +1,25 @@
+{
+  "name": "@meeting/slideshow",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./format": "./src/format.ts",
+    "./vite": "./vite.ts"
+  },
+  "scripts": {
+    "dev": "vite --config dev/vite.config.ts"
+  },
+  "dependencies": {
+    "gl-matrix": "^3.4.4"
+  },
+  "devDependencies": {
+    "@meeting/pptx": "workspace:*",
+    "typescript": "~5.9.3",
+    "vite": "^8.3.5"
+  },
+  "peerDependencies": {
+    "vite": "^8.3.5"
+  }
+}

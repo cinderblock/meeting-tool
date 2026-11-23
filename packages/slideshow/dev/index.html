@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Slideshow dev</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #111;
+        color: #ddd;
+        font: 14px system-ui;
+      }
+      #stage {
+        position: absolute;
+        inset: 0 0 32px 0;
+      }
+      #bar {
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        bottom: 6px;
+        display: flex;
+        gap: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="bar"><span id="pos"></span><span id="log"></span></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

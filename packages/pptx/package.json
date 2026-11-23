@@ -1,0 +1,16 @@
+{
+  "name": "@meeting/pptx",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@meeting/slideshow": "workspace:*",
+    "fflate": "^0.8.3"
+  },
+  "devDependencies": {
+    "@xmldom/xmldom": "^0.9.8"
+  }
+}

@@ -18,6 +18,7 @@
     "release/**",
     "apps/cloud/.wrangler/**",
     "apps/cloud/migrations/**",
+    "packages/slideshow/vendor/**",
     "apps/cloud/worker-configuration.d.ts"
   ]
 }
