@@ -208,7 +208,8 @@ from app votes and summed into the total, so the combined number is always expla
 ### Domain model sketch
 
 - **Meeting** → agenda **items** (with timeboxes) → per-item **stack** and **motions**.
-- **Motion stack** with precedence: main motion, amendment, amendment to the amendment,
+- **Motion stack** (planned as step 2 of `plans/live-meeting-tracker.md`, the
+  transcript-driven tracker that needs it) with precedence: main motion, amendment, amendment to the amendment,
   and the privileged/subsidiary motions (previous question at 2/3, table, refer,
   postpone, recess, adjourn). Incidental requests (point of order, point of information,
   clarifying question) jump the speaking stack, with their own badge.
