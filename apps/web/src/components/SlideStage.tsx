@@ -16,6 +16,9 @@ export default function SlideStage({
   const [error, setError] = useState<string | null>(null);
   const { deckId, slide, step } = presentation;
   const trigger = presentation.trigger;
+  // The newest position, for a player that finishes loading after the meeting moved on.
+  const latest = useRef({ slide, step });
+  latest.current = { slide, step };
 
   // One player per deck.
   useEffect(() => {
@@ -36,7 +39,7 @@ export default function SlideStage({
           files: (path) => deckFile(deckId, path),
           onError: (e) => setError(String(e)),
         });
-        p.start({ slide, step });
+        p.start(latest.current);
         player.current = p;
       })
       .catch((e) => setError(String(e)));

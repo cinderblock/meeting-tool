@@ -28,7 +28,7 @@ export async function deckFile(deckId: string, path: string): Promise<Blob> {
   return r.blob();
 }
 
-export const ACCEPTED = ".pptx";
+export const ACCEPTED = ".pptx,.pdf,.png,.jpg,.jpeg,.gif,.webp";
 
 export interface UploadResult {
   deckId: string;
@@ -37,26 +37,47 @@ export interface UploadResult {
   fonts: FontUse[];
 }
 
-/** Compiles a .pptx in this browser and uploads it. `onStage` reports progress for people. */
+/**
+ * Compiles a deck in this browser and uploads it: PowerPoint with its animations, PDFs
+ * page by page, or a single picture. `onStage` reports progress for people.
+ */
 export async function uploadDeck(
   file: File,
   opts: { title: string; itemId: string | null; token: string },
   onStage: (stage: string) => void,
 ): Promise<UploadResult> {
-  if (!file.name.toLowerCase().endsWith(".pptx"))
-    throw new Error("Only PowerPoint (.pptx) files can be uploaded so far.");
+  const name = file.name.toLowerCase();
   onStage("Reading the file…");
   const bytes = new Uint8Array(await file.arrayBuffer());
-  onStage("Preparing the slides…");
-  // The compiler (HarfBuzz, fonts, shape presets) loads only when someone uploads.
-  // Fonts are static files at /fonts/ on both hosts, outside any one meeting.
-  const [{ compilePptx }, { browserCompileOptions }, { packDeck }] =
-    await Promise.all([
+  let compiled: { deck: CompiledDeck; files: Map<string, Uint8Array | string> };
+  if (name.endsWith(".pptx")) {
+    onStage("Preparing the slides…");
+    // The compiler (HarfBuzz, fonts, shape presets) loads only when someone uploads.
+    // Fonts are static files at /fonts/ on both hosts, outside any one meeting.
+    const [{ compilePptx }, { browserCompileOptions }] = await Promise.all([
       import("@meeting/pptx"),
       import("@meeting/pptx/web"),
-      import("@meeting/slideshow/bundle"),
     ]);
-  const { deck, files } = await compilePptx(bytes, browserCompileOptions("/"));
+    compiled = await compilePptx(bytes, browserCompileOptions("/"));
+  } else if (name.endsWith(".pdf")) {
+    const { compilePdf } = await import("./pageDeck.ts");
+    compiled = await compilePdf(bytes, (n, of) =>
+      onStage(`Drawing page ${n} of ${of}…`),
+    );
+  } else if (/\.(png|jpe?g|gif|webp)$/.test(name)) {
+    const { compileImage } = await import("./pageDeck.ts");
+    compiled = await compileImage(file);
+  } else if (
+    name.endsWith(".ppt") ||
+    name.endsWith(".odp") ||
+    name.endsWith(".key")
+  ) {
+    throw new Error("Save it as PowerPoint (.pptx) or PDF first.");
+  } else {
+    throw new Error("That isn't a PowerPoint deck, a PDF or a picture.");
+  }
+  const { deck, files } = compiled;
+  const { packDeck } = await import("@meeting/slideshow/bundle");
   onStage("Uploading…");
   const bundle = packDeck(
     { title: opts.title, fileName: file.name, itemId: opts.itemId },

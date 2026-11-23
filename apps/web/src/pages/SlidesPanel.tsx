@@ -91,8 +91,8 @@ export function SlidesPanel({
       {report && <p className="small">{report}</p>}
       {view.decks.length === 0 && (
         <p className="muted small">
-          PowerPoint decks play here with their animations. Add one to present
-          it.
+          PowerPoint decks play here with their animations; PDFs and pictures
+          work too. Add one to present it.
         </p>
       )}
       {view.decks.map((deck) => (

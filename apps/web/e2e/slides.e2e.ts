@@ -163,9 +163,59 @@ describe("slides", () => {
     await console_.getByRole("button", { name: "Stop", exact: true }).click();
     await chair.until((v) => v.display.presentation === null);
 
+    // A PDF: one slide per page, drawn with pdf.js in the chair's browser.
+    const pdf = join(dataDir, "two-pages.pdf");
+    await Bun.write(pdf, twoPagePdf());
+    await console_.locator('input[type="file"]').setInputFiles(pdf);
+    const pdfReport = console_.getByText(/2 slides ready|couldn't be added/);
+    await pdfReport.waitFor({ timeout: 60_000 });
+    expect(await pdfReport.textContent()).toContain("2 slides ready");
+    await chair.until((v) => v.decks.length === 2);
+    const pdfDeck = chair.view!.decks[1]!;
+    expect(pdfDeck.slides.map((s) => s.name)).toEqual(["Page 1", "Page 2"]);
+    expect(
+      (await chair.run({ type: "presentation.start", deckId: pdfDeck.id })).ok,
+    ).toBe(true);
+    expect(
+      (await chair.run({ type: "presentation.step", direction: "next" })).ok,
+    ).toBe(true);
+    await settle(display);
+    await display.screenshot({ path: join(SHOTS, "06-pdf-page-2.png") });
+    expect((await chair.run({ type: "presentation.stop" })).ok).toBe(true);
+
     const errors = [...chairErrors, ...displayErrors, ...phoneErrors].filter(
       (e) => !/favicon/.test(e),
     );
     expect(errors).toEqual([]);
   }, 180_000);
 });
+
+/** A tiny two-page PDF, written by hand: a coloured box on each page. */
+function twoPagePdf(): Uint8Array {
+  const contents = [
+    "0.8 0.2 0.2 rg 72 72 300 200 re f",
+    "0.2 0.4 0.8 rg 72 72 300 200 re f",
+  ];
+  const objects: string[] = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>`,
+  ];
+  for (const [i, c] of contents.entries()) {
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 720 405] /Contents ${4 + i * 2} 0 R >>`,
+    );
+    objects.push(`<< /Length ${c.length} >>\nstream\n${c}\nendstream`);
+  }
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((o, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const off of offsets)
+    out += `${String(off).padStart(10, "0")} 00000 n \n`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(out);
+}
