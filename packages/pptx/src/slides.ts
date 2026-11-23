@@ -143,8 +143,8 @@ export function readPresentation(pkg: Package): Presentation {
       index: slides.length,
       layout: l,
       hidden: bool(sRoot, "show") === false,
-      showMasterShapes:
-        (bool(sRoot, "showMasterSp") ?? true) && l.showMasterShapes,
+      // "Hide background graphics" hides the layout's shapes and the master's.
+      showMasterShapes: bool(sRoot, "showMasterSp") ?? true,
       shapes: readTree(spTree(sRoot), [
         placeholderMap(l.shapes),
         placeholderMap(l.master.shapes),

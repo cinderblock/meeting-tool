@@ -37,7 +37,8 @@ function download(url: string, expected: string): Promise<Uint8Array> {
       if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
       const bytes = new Uint8Array(await res.arrayBuffer());
       const got = await sha256(bytes);
-      if (got !== expected) throw new Error(`${url}: SHA-256 ${got}, expected ${expected}`);
+      if (got !== expected)
+        throw new Error(`${url}: SHA-256 ${got}, expected ${expected}`);
       return bytes;
     })();
     downloads.set(url, p);
@@ -48,12 +49,15 @@ function download(url: string, expected: string): Promise<Uint8Array> {
 /** A ustar archive's member, uncompressed. */
 function tarMember(tar: Uint8Array, name: string): Uint8Array | undefined {
   const text = new TextDecoder();
-  for (let off = 0; off + 512 <= tar.length; ) {
+  for (let off = 0; off + 512 <= tar.length;) {
     const header = tar.subarray(off, off + 512);
     const entry = text.decode(header.subarray(0, 100)).replace(/\0.*$/s, "");
     if (!entry) return undefined;
     const prefix = text.decode(header.subarray(345, 500)).replace(/\0.*$/s, "");
-    const size = parseInt(text.decode(header.subarray(124, 136)).replace(/\0.*$/s, "").trim(), 8);
+    const size = parseInt(
+      text.decode(header.subarray(124, 136)).replace(/\0.*$/s, "").trim(),
+      8,
+    );
     const full = prefix ? `${prefix}/${entry}` : entry;
     if (full === name) return tar.slice(off + 512, off + 512 + size);
     off += 512 + Math.ceil(size / 512) * 512;
@@ -65,7 +69,12 @@ async function fetchFont(f: FontFile): Promise<"kept" | "fetched"> {
   const target = join(dir, f.file);
   const marker = `${target}.source`;
   const id = `${f.source.url}#${f.source.member ?? ""}@${f.source.sha256}`;
-  if (existsSync(target) && existsSync(marker) && readFileSync(marker, "utf8") === id) return "kept";
+  if (
+    existsSync(target) &&
+    existsSync(marker) &&
+    readFileSync(marker, "utf8") === id
+  )
+    return "kept";
   const bytes = await download(f.source.url, f.source.sha256);
   let data: Uint8Array | undefined = bytes;
   if (f.source.member) {
@@ -83,9 +92,17 @@ const fetched = results.filter((r) => r === "fetched").length;
 writeFileSync(
   join(dir, "index.json"),
   JSON.stringify(
-    FONT_FILES.map(({ file, family, weight, italic, variable }) => ({ file, family, weight, italic, variable })),
+    FONT_FILES.map(({ file, family, weight, italic, variable }) => ({
+      file,
+      family,
+      weight,
+      italic,
+      variable,
+    })),
     null,
     2,
   ),
 );
-console.log(`fonts: ${fetched} fetched, ${results.length - fetched} already present (${dir})`);
+console.log(
+  `fonts: ${fetched} fetched, ${results.length - fetched} already present (${dir})`,
+);

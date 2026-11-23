@@ -46,7 +46,12 @@ function google(
   };
 }
 
-function liberation(style: string, family: string, weight: 400 | 700, italic: boolean): FontFile {
+function liberation(
+  style: string,
+  family: string,
+  weight: 400 | 700,
+  italic: boolean,
+): FontFile {
   const file = `${family.replace(/ /g, "")}-${style}.ttf`;
   return {
     file,
@@ -68,21 +73,91 @@ function dejavu(name: string, weight: 400 | 700, italic: boolean): FontFile {
 }
 
 export const FONT_FILES: FontFile[] = [
-  google("carlito", "Carlito-Regular.ttf", "Carlito", 400, false, "f6418f708baede9789daef5d458c0f53d2a888af9820e8062934e504fedc6595"),
-  google("carlito", "Carlito-Bold.ttf", "Carlito", 700, false, "bb5d20f79b82599ec72983597437373a80f2d2085fa91fc144fd74e876a594db"),
-  google("carlito", "Carlito-Italic.ttf", "Carlito", 400, true, "0b019225e58d702bfedcbd35c21696769f8ee115cb6343f84c2f240312450d1c"),
-  google("carlito", "Carlito-BoldItalic.ttf", "Carlito", 700, true, "b32928186c119599e03ca6a1ffc680fdcb7fac95772f4b95d989cf6cd3861517"),
-  google("caladea", "Caladea-Regular.ttf", "Caladea", 400, false, "f1e899278b7b4491aba5b6a8253c4b04c050cc59b21865be5c37559a775153cd"),
-  google("caladea", "Caladea-Bold.ttf", "Caladea", 700, false, "ae3cb2dcbc925809dd29d2a44e9802211cab66be541bacbfc9c08c74b27c3742"),
-  google("caladea", "Caladea-Italic.ttf", "Caladea", 400, true, "4359a8e24f748b6447b1ff6d7a174febe70961d29f8bb8634b56dacd740a3deb"),
-  google("caladea", "Caladea-BoldItalic.ttf", "Caladea", 700, true, "ccabaa7b7e2fdf253d2b1a5fa699dd8a3df8d835a9eb285ad82631a677eb76c0"),
+  google(
+    "carlito",
+    "Carlito-Regular.ttf",
+    "Carlito",
+    400,
+    false,
+    "f6418f708baede9789daef5d458c0f53d2a888af9820e8062934e504fedc6595",
+  ),
+  google(
+    "carlito",
+    "Carlito-Bold.ttf",
+    "Carlito",
+    700,
+    false,
+    "bb5d20f79b82599ec72983597437373a80f2d2085fa91fc144fd74e876a594db",
+  ),
+  google(
+    "carlito",
+    "Carlito-Italic.ttf",
+    "Carlito",
+    400,
+    true,
+    "0b019225e58d702bfedcbd35c21696769f8ee115cb6343f84c2f240312450d1c",
+  ),
+  google(
+    "carlito",
+    "Carlito-BoldItalic.ttf",
+    "Carlito",
+    700,
+    true,
+    "b32928186c119599e03ca6a1ffc680fdcb7fac95772f4b95d989cf6cd3861517",
+  ),
+  google(
+    "caladea",
+    "Caladea-Regular.ttf",
+    "Caladea",
+    400,
+    false,
+    "f1e899278b7b4491aba5b6a8253c4b04c050cc59b21865be5c37559a775153cd",
+  ),
+  google(
+    "caladea",
+    "Caladea-Bold.ttf",
+    "Caladea",
+    700,
+    false,
+    "ae3cb2dcbc925809dd29d2a44e9802211cab66be541bacbfc9c08c74b27c3742",
+  ),
+  google(
+    "caladea",
+    "Caladea-Italic.ttf",
+    "Caladea",
+    400,
+    true,
+    "4359a8e24f748b6447b1ff6d7a174febe70961d29f8bb8634b56dacd740a3deb",
+  ),
+  google(
+    "caladea",
+    "Caladea-BoldItalic.ttf",
+    "Caladea",
+    700,
+    true,
+    "ccabaa7b7e2fdf253d2b1a5fa699dd8a3df8d835a9eb285ad82631a677eb76c0",
+  ),
   {
-    ...google("sourcesans3", "SourceSans3%5Bwght%5D.ttf", "Source Sans 3", 400, false, "042fe2cc0b933e328410d7acbd0aa6a1873dca5aef81875f4bc214b08825c7b9"),
+    ...google(
+      "sourcesans3",
+      "SourceSans3%5Bwght%5D.ttf",
+      "Source Sans 3",
+      400,
+      false,
+      "042fe2cc0b933e328410d7acbd0aa6a1873dca5aef81875f4bc214b08825c7b9",
+    ),
     file: "SourceSans3-VF.ttf",
     variable: true,
   },
   {
-    ...google("sourcesans3", "SourceSans3-Italic%5Bwght%5D.ttf", "Source Sans 3", 400, true, "39e3ab05ccd7cb94907c31005bb5bec1d5432f0b096a2b782976e217a540eb6c"),
+    ...google(
+      "sourcesans3",
+      "SourceSans3-Italic%5Bwght%5D.ttf",
+      "Source Sans 3",
+      400,
+      true,
+      "39e3ab05ccd7cb94907c31005bb5bec1d5432f0b096a2b782976e217a540eb6c",
+    ),
     file: "SourceSans3-Italic-VF.ttf",
     variable: true,
   },
@@ -102,44 +177,48 @@ export const FONT_FILES: FontFile[] = [
  * What each requested typeface is drawn with. Keys are lower case. `metric` marks
  * substitutes with the same advance widths, so the report can say which are exact.
  */
-export const SUBSTITUTES: Record<string, { family: string; metric: boolean }> = {
-  calibri: { family: "Carlito", metric: true },
-  "calibri light": { family: "Carlito", metric: false },
-  cambria: { family: "Caladea", metric: true },
-  "cambria math": { family: "Caladea", metric: false },
-  arial: { family: "Liberation Sans", metric: true },
-  helvetica: { family: "Liberation Sans", metric: true },
-  "helvetica neue": { family: "Liberation Sans", metric: false },
-  "arial narrow": { family: "Liberation Sans", metric: false },
-  "times new roman": { family: "Liberation Serif", metric: true },
-  times: { family: "Liberation Serif", metric: true },
-  "courier new": { family: "Liberation Mono", metric: true },
-  courier: { family: "Liberation Mono", metric: true },
-  consolas: { family: "Liberation Mono", metric: false },
-  aptos: { family: "Source Sans 3", metric: false },
-  "aptos display": { family: "Source Sans 3", metric: false },
-  "aptos narrow": { family: "Source Sans 3", metric: false },
-  "segoe ui": { family: "Source Sans 3", metric: false },
-  "segoe ui light": { family: "Source Sans 3", metric: false },
-  "source sans pro": { family: "Source Sans 3", metric: true },
-  verdana: { family: "DejaVu Sans", metric: false },
-  tahoma: { family: "DejaVu Sans", metric: false },
-  georgia: { family: "Caladea", metric: false },
-  garamond: { family: "Caladea", metric: false },
-  "century gothic": { family: "Liberation Sans", metric: false },
-  "gill sans mt": { family: "Liberation Sans", metric: false },
-  "trebuchet ms": { family: "Liberation Sans", metric: false },
-  "franklin gothic book": { family: "Liberation Sans", metric: false },
-  corbel: { family: "Carlito", metric: false },
-  candara: { family: "Carlito", metric: false },
-  constantia: { family: "Caladea", metric: false },
-};
+export const SUBSTITUTES: Record<string, { family: string; metric: boolean }> =
+  {
+    calibri: { family: "Carlito", metric: true },
+    "calibri light": { family: "Carlito", metric: false },
+    cambria: { family: "Caladea", metric: true },
+    "cambria math": { family: "Caladea", metric: false },
+    arial: { family: "Liberation Sans", metric: true },
+    helvetica: { family: "Liberation Sans", metric: true },
+    "helvetica neue": { family: "Liberation Sans", metric: false },
+    "arial narrow": { family: "Liberation Sans", metric: false },
+    "times new roman": { family: "Liberation Serif", metric: true },
+    times: { family: "Liberation Serif", metric: true },
+    "courier new": { family: "Liberation Mono", metric: true },
+    courier: { family: "Liberation Mono", metric: true },
+    consolas: { family: "Liberation Mono", metric: false },
+    aptos: { family: "Source Sans 3", metric: false },
+    "aptos display": { family: "Source Sans 3", metric: false },
+    "aptos narrow": { family: "Source Sans 3", metric: false },
+    "segoe ui": { family: "Source Sans 3", metric: false },
+    "segoe ui light": { family: "Source Sans 3", metric: false },
+    "source sans pro": { family: "Source Sans 3", metric: true },
+    verdana: { family: "DejaVu Sans", metric: false },
+    tahoma: { family: "DejaVu Sans", metric: false },
+    georgia: { family: "Caladea", metric: false },
+    garamond: { family: "Caladea", metric: false },
+    "century gothic": { family: "Liberation Sans", metric: false },
+    "gill sans mt": { family: "Liberation Sans", metric: false },
+    "trebuchet ms": { family: "Liberation Sans", metric: false },
+    "franklin gothic book": { family: "Liberation Sans", metric: false },
+    corbel: { family: "Carlito", metric: false },
+    candara: { family: "Carlito", metric: false },
+    constantia: { family: "Caladea", metric: false },
+  };
 
 /** When nothing matches: by whether the name looks serif or monospaced. */
 export function fallbackFamily(name: string): string {
   const n = name.toLowerCase();
   if (/mono|courier|consol|code/.test(n)) return "Liberation Mono";
-  if (/serif|times|roman|georgia|garamond|book|cambria|palatino/.test(n) && !/sans/.test(n))
+  if (
+    /serif|times|roman|georgia|garamond|book|cambria|palatino/.test(n) &&
+    !/sans/.test(n)
+  )
     return "Liberation Serif";
   return "Liberation Sans";
 }

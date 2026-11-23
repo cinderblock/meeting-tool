@@ -11,12 +11,20 @@ import { Package, path, type ParseXml } from "./ooxml.ts";
 import { readPresentation, type ShapeNode, type Slide } from "./slides.ts";
 import { convertTiming } from "./timing.ts";
 import { readTransition } from "./transition.ts";
-import { createRenderer, type Renderer } from "./render/index.ts";
+import {
+  createRenderer,
+  typefacesUsed,
+  type Renderer,
+} from "./render/index.ts";
+import { loadPresets } from "./geometry/index.ts";
+import { FontLibrary, type FontSource } from "./text/fonts.ts";
 
 export const COMPILER = "pptx/0.1";
 
 export interface CompileOptions {
   parseXml: ParseXml;
+  /** Loads the compiler's fonts by file name (see text/fontManifest.ts). */
+  fonts: FontSource;
 }
 
 export interface CompiledFiles {
@@ -25,15 +33,17 @@ export interface CompiledFiles {
   files: Map<string, Uint8Array | string>;
 }
 
-export function compilePptx(
+export async function compilePptx(
   bytes: Uint8Array,
   opts: CompileOptions,
-): CompiledFiles {
+): Promise<CompiledFiles> {
   const pkg = new Package(bytes, opts.parseXml);
   const pres = readPresentation(pkg);
+  loadPresets(opts.parseXml);
+  const fonts = await FontLibrary.load(opts.fonts, typefacesUsed(pres));
   const files = new Map<string, Uint8Array | string>();
   const warnings: string[] = [];
-  const renderer = createRenderer(pres, files, warnings);
+  const renderer = createRenderer(pres, files, warnings, fonts);
 
   const masters: CompiledDeck["masters"] = {};
   const masterIds = new Map<string, string>();
@@ -90,7 +100,7 @@ export function compilePptx(
         return {
           shape: t.shape,
           name: shape?.name ?? t.shape,
-          bounds: renderer.bounds(shape),
+          bounds: renderer.bounds(slide, shape),
         };
       }),
     };
@@ -194,7 +204,7 @@ function splitLayers(
         kind: "animated",
         target: key,
         file,
-        bounds: renderer.bounds(shape),
+        bounds: renderer.bounds(slide, shape),
         initVisible: targets.get(key)!,
       });
       continue;
@@ -214,7 +224,7 @@ function splitLayers(
         kind: "animated",
         target: p.target,
         file,
-        bounds: renderer.paragraphBounds(shape, only),
+        bounds: renderer.paragraphBounds(slide, shape, only),
         initVisible: targets.get(p.target)!,
       });
     }

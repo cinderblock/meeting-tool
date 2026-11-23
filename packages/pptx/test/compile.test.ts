@@ -1,19 +1,5 @@
-import { DOMParser } from "@xmldom/xmldom";
 import { describe, expect, test } from "bun:test";
-import { compilePptx } from "../src/index.ts";
-
-const parseXml = (text: string) =>
-  new DOMParser().parseFromString(
-    text,
-    "application/xml",
-  ) as unknown as Document;
-
-async function compileDeck(name: string) {
-  const bytes = new Uint8Array(
-    await Bun.file(new URL(`./decks/${name}`, import.meta.url)).arrayBuffer(),
-  );
-  return compilePptx(bytes, { parseXml });
-}
+import { compileDeck } from "./support.ts";
 
 describe("basics.pptx (made in PowerPoint by decks/make-basics.ps1)", async () => {
   const { deck, files } = await compileDeck("basics.pptx");
