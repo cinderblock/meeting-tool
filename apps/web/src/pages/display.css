@@ -456,3 +456,27 @@
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
 }
+
+/* Slides: full-bleed, letterboxed in black like a slide show. */
+.d-slides {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  padding: 0;
+}
+.slide-stage {
+  position: absolute;
+  inset: 0;
+}
+.slide-error {
+  position: absolute;
+  inset: auto 1rem 1rem;
+  color: #fff;
+}
+.d-slides-banner {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+}

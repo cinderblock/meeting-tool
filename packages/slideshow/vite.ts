@@ -20,6 +20,12 @@ const vendorDir = fileURLToPath(
   new URL("./vendor/collabora/", import.meta.url),
 );
 
+function glMatrixEntry(): string {
+  return fileURLToPath(import.meta.resolve("gl-matrix"))
+    .split("\\")
+    .join("/");
+}
+
 export async function engineSource(): Promise<string> {
   const order = (await readFile(join(vendorDir, "ORDER"), "utf8"))
     .split(/\r?\n/)
@@ -62,7 +68,8 @@ export async function engineSource(): Promise<string> {
   return [
     "// Generated from vendor/collabora by packages/slideshow/vite.ts. MPL-2.0 sources;",
     "// see vendor/collabora/UPSTREAM.md.",
-    'import * as glMatrix from "gl-matrix";',
+    // Resolved here, from this package: the virtual module has no directory to resolve from.
+    `import * as glMatrix from ${JSON.stringify(glMatrixEntry())};`,
     "export function createSlideShow(host) {",
     // `let`: core/TimerRegistry.ts runs `app = app || {}` (upstream: window.app).
     "let { app, L, _, cool, Hammer } = host;",

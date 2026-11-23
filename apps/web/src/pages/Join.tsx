@@ -1,3 +1,4 @@
+import { PresenterRemote } from "./PresenterRemote.tsx";
 import { useState } from "react";
 import {
   ENTRY_KIND_LABELS,
@@ -206,6 +207,8 @@ function Member({
         </div>
         <PhaseBadge phase={view.meeting.phase} />
       </header>
+
+      <PresenterRemote view={view} run={run} now={now} />
 
       <MemberVote view={view} run={run} />
 

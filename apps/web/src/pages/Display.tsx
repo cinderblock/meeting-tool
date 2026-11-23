@@ -1,5 +1,12 @@
 import "./display.css";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ENTRY_KIND_LABELS,
   elapsed,
@@ -21,7 +28,16 @@ import { useConnection, useNow } from "../lib/connection.ts";
 import { useLayoutWatch } from "../lib/layout.ts";
 import { api } from "../lib/session.ts";
 
-const LAYOUTS: DisplayLayout[] = ["standard", "stack", "agenda", "message"];
+const LAYOUTS: DisplayLayout[] = [
+  "standard",
+  "stack",
+  "agenda",
+  "message",
+  "slides",
+];
+
+// The slideshow engine is large; only screens that show slides load it.
+const SlideStage = lazy(() => import("../components/SlideStage.tsx"));
 
 /**
  * The big screen. Read-only and unauthenticated: it shows exactly what anyone
@@ -66,6 +82,21 @@ export function Display() {
 
   if (!view) {
     return <div className="display d-message">Connecting…</div>;
+  }
+  const presentation = view.display.presentation;
+  if (layout === "slides" && presentation && !showingVote) {
+    // Slides take the whole screen, as a slide show does.
+    return (
+      <div className="display d-slides">
+        {status !== "open" && <div className="d-offline">Reconnecting…</div>}
+        <Suspense fallback={null}>
+          <SlideStage presentation={presentation} />
+        </Suspense>
+        {view.display.message && (
+          <div className="d-banner d-slides-banner">{view.display.message}</div>
+        )}
+      </div>
+    );
   }
   return (
     <div className="display" data-fit-screen>

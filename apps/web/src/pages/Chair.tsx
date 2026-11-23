@@ -32,6 +32,7 @@ import {
 } from "./ChairPanels.tsx";
 import { ScrollHome } from "../components/ScrollHome.tsx";
 import { VoteHistory, VotePanel } from "./VotePanel.tsx";
+import { SlidesPanel } from "./SlidesPanel.tsx";
 
 /** The officers' console: runs the agenda, the floor, timers and the display. */
 export function Chair() {
@@ -107,6 +108,7 @@ export function Chair() {
         </div>
         <div className="chair-col">
           <TimersPanel view={view} conn={conn} run={run} />
+          <SlidesPanel view={view} run={run} token={token} />
           <DisplayPanel view={view} run={run} />
           <ParticipantsPanel view={view} run={run} />
           <VoteHistory view={view} run={run} />

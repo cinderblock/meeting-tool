@@ -3,6 +3,7 @@
 // It stands in for Collabora Online's SlideShowPresenter, which owns the engine there:
 // the engine's handler, navigator and compositor call back into it through the members
 // below, which mirror SlideShowPresenter's names on purpose.
+/// <reference path="./engine.d.ts" />
 import { createSlideShow } from "virtual:collabora-slideshow";
 import type { CompiledDeck } from "./format.ts";
 import { createHost, type Host } from "./host.ts";
@@ -79,22 +80,65 @@ export class Player {
   }
 
   /**
-   * Show a position. One step forward animates; anything else jumps straight there,
-   * which is how a screen catches up (late join, chair takeover, reconnect).
+   * Show a position, as the meeting says it is. The player converges on it: one step
+   * forward animates (once the engine has finished what it's playing), one step back
+   * rewinds, anything else jumps straight there, which is how a screen catches up (late
+   * join, reconnect, the chair jumping). Called again before it gets there, it simply
+   * aims at the newer position.
    */
   show(to: Position) {
-    const from = this.position;
-    const steps = this.opts.deck.slides[from.slide]?.steps ?? 0;
-    if (to.slide === from.slide && to.step === from.step + 1)
-      return this.next();
-    if (to.slide === from.slide + 1 && to.step === 0 && from.step >= steps)
-      return this.next();
-    if (to.slide === from.slide && to.step === from.step - 1)
-      return this.prev();
-    if (to.slide === from.slide && to.step === from.step) return;
-    this.presenter
-      .navigator()
-      .displaySlide(to.slide, true, to.step || undefined);
+    this.target = { ...to };
+    this.reconcile();
+  }
+
+  private target: Position | null = null;
+  private retry: ReturnType<typeof setTimeout> | null = null;
+
+  private reconcile() {
+    if (this.retry) clearTimeout(this.retry);
+    this.retry = null;
+    const to = this.target;
+    if (!to) return;
+    const nav = this.presenter.navigator();
+    const handler = this.presenter._slideShowHandler;
+    const again = (ms: number) =>
+      (this.retry = setTimeout(() => this.reconcile(), ms));
+    if (nav.isSlideLoading) return again(50);
+    const at: Position = {
+      slide: nav.currentSlideIndex ?? -1,
+      step: handler.nCurrentEffect ?? 0,
+    };
+    if (at.slide === to.slide && at.step === to.step) {
+      this.target = null;
+      return;
+    }
+    const busy =
+      handler.isTransitionPlaying?.() ||
+      handler.isAnyEffectPlaying?.() ||
+      handler.isFirstAutoEffectRunning?.();
+    const steps = this.opts.deck.slides[at.slide]?.steps ?? 0;
+    const forwardOne =
+      (to.slide === at.slide && to.step === at.step + 1) ||
+      (to.step === 0 &&
+        at.step >= steps &&
+        to.slide === this.nextShown(at.slide));
+    const backOne = to.slide === at.slide && to.step === at.step - 1;
+    if (forwardOne) {
+      // A click on a busy engine only finishes what's playing; wait for it to end instead.
+      if (busy) return again(50);
+      nav.dispatchEffect(false);
+    } else if (backOne && !busy) {
+      nav.rewindEffect();
+    } else {
+      nav.displaySlide(to.slide, true, to.step || undefined);
+    }
+    again(100);
+  }
+
+  private nextShown(slide: number): number {
+    for (let s = slide + 1; s < this.opts.deck.slides.length; s++)
+      if (!this.opts.deck.slides[s]!.hidden) return s;
+    return -1;
   }
 
   /** Click a trigger shape: plays its interactive sequence. */
@@ -107,25 +151,35 @@ export class Player {
   }
 
   destroy() {
+    if (this.retry) clearTimeout(this.retry);
+    this.target = null;
     this.presenter.destroy();
     this.layers.dispose();
   }
 
   private onEngineMessage(msg: string) {
-    const space = msg.indexOf(" ");
-    const kind = space < 0 ? msg : msg.slice(0, space);
-    const data = space < 0 ? {} : JSON.parse(msg.slice(space + 1));
-    if (kind === "displayslide")
-      this.position = { slide: data.currentSlide, step: 0 };
-    // Read the handler's count, not the payload: after a rewind the engine reports one
-    // less than the effects still shown (SlideShowHandler.rewindEffect).
-    else if (kind === "effect")
-      this.position = {
-        ...this.position,
-        step: this.presenter._slideShowHandler.nCurrentEffect,
+    const kind = msg.split(" ", 1)[0];
+    if (kind !== "displayslide" && kind !== "effect") return;
+    // Read the engine's own state, not the message: after a rewind the engine reports one
+    // less than the effects still shown (SlideShowHandler.rewindEffect), and a slide is
+    // announced before it has loaded.
+    queueMicrotask(() => {
+      const nav = this.presenter.navigator();
+      const at: Position = {
+        slide:
+          kind === "displayslide"
+            ? JSON.parse(msg.slice(msg.indexOf(" ") + 1)).currentSlide
+            : nav.currentSlideIndex,
+        step:
+          kind === "displayslide"
+            ? 0
+            : this.presenter._slideShowHandler.nCurrentEffect,
       };
-    else return;
-    this.opts.onPosition?.(this.current);
+      if (at.slide === this.position.slide && at.step === this.position.step)
+        return;
+      this.position = at;
+      this.opts.onPosition?.(this.current);
+    });
   }
 }
 
