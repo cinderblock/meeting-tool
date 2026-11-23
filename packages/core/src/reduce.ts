@@ -30,11 +30,14 @@ export function emptyMeeting(id: Id, title: string, at: Millis): MeetingState {
     elmo: {},
     voteOrder: [],
     votes: {},
+    decks: {},
+    deckOrder: [],
     display: {
       layout: "standard",
       message: "",
       showJoinCode: true,
       voteId: null,
+      presentation: null,
     },
   };
 }
@@ -119,6 +122,12 @@ function applyEvent(s: MeetingState, e: MeetingEvent): MeetingState {
         agenda,
         agendaOrder: s.agendaOrder.filter((id) => id !== e.id),
         currentItemId: s.currentItemId === e.id ? null : s.currentItemId,
+        decks: Object.fromEntries(
+          Object.entries(s.decks).map(([id, d]) => [
+            id,
+            d.itemId === e.id ? { ...d, itemId: null } : d,
+          ]),
+        ),
       };
     }
     case "agenda.moved": {
@@ -404,6 +413,78 @@ function applyEvent(s: MeetingState, e: MeetingEvent): MeetingState {
 
     case "display.changed":
       return { ...s, display: { ...s.display, ...e.changes } };
+
+    case "deck.added":
+      return {
+        ...s,
+        decks: { ...s.decks, [e.deck.id]: e.deck },
+        deckOrder: [...s.deckOrder, e.deck.id],
+      };
+    case "deck.updated": {
+      const deck = s.decks[e.deckId];
+      if (!deck) return s;
+      return {
+        ...s,
+        decks: { ...s.decks, [e.deckId]: { ...deck, ...e.changes } },
+      };
+    }
+    case "deck.removed": {
+      const { [e.deckId]: _removed, ...decks } = s.decks;
+      return {
+        ...s,
+        decks,
+        deckOrder: s.deckOrder.filter((id) => id !== e.deckId),
+      };
+    }
+    case "presentation.started":
+      return {
+        ...s,
+        display: {
+          ...s.display,
+          layout: "slides",
+          presentation: {
+            deckId: e.deckId,
+            slide: e.slide,
+            step: e.step,
+            startedAt: e.at,
+            trigger: null,
+          },
+        },
+      };
+    case "presentation.moved": {
+      const p = s.display.presentation;
+      if (!p) return s;
+      return {
+        ...s,
+        display: {
+          ...s.display,
+          presentation: { ...p, slide: e.slide, step: e.step, trigger: null },
+        },
+      };
+    }
+    case "presentation.triggered": {
+      const p = s.display.presentation;
+      if (!p) return s;
+      return {
+        ...s,
+        display: {
+          ...s.display,
+          presentation: {
+            ...p,
+            trigger: { shape: e.shape, seq: (p.trigger?.seq ?? 0) + 1 },
+          },
+        },
+      };
+    }
+    case "presentation.stopped":
+      return {
+        ...s,
+        display: {
+          ...s.display,
+          presentation: null,
+          layout: s.display.layout === "slides" ? "standard" : s.display.layout,
+        },
+      };
   }
 }
 

@@ -500,7 +500,7 @@ export function TimersPanel({
 
 // ----------------------------------------------------------------- display
 
-const LAYOUTS: { value: DisplayLayout; label: string }[] = [
+const LAYOUTS: { value: Exclude<DisplayLayout, "slides">; label: string }[] = [
   { value: "standard", label: "Floor" },
   { value: "stack", label: "Stack" },
   { value: "agenda", label: "Agenda" },

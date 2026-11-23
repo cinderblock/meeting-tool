@@ -4,6 +4,7 @@ import {
   type Ephemeral,
   type QueueReason,
 } from "./stack.ts";
+import type { DeckInfo } from "./slides.ts";
 import {
   canVote,
   castCount,
@@ -135,6 +136,8 @@ export interface MeetingView {
   floor: FloorView | null;
   timers: Timer[];
   display: DisplayState;
+  /** Slide decks, in upload order (their files are fetched from the host). */
+  decks: DeckInfo[];
   /** The open vote, or else the one the display is showing. */
   vote: VoteView | null;
   /** Every closed or cancelled vote, newest first. */
@@ -376,6 +379,7 @@ export function viewFor(
     floor,
     timers: Object.values(state.timers),
     display: state.display,
+    decks: state.deckOrder.flatMap((id) => state.decks[id] ?? []),
     vote,
     voteHistory,
     me,

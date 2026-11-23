@@ -45,6 +45,16 @@ const tier = v.picklist([
   "self_priority",
 ]);
 
+const deckSlide = v.strictObject({
+  name: text(200),
+  steps: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(1000)),
+  hidden: v.boolean(),
+  triggers: v.pipe(
+    v.array(v.strictObject({ shape: id, name: text(200) })),
+    v.maxLength(100),
+  ),
+});
+
 const cmd = <T extends string, E extends v.ObjectEntries>(
   type: T,
   entries: E,
@@ -215,6 +225,29 @@ export const CommandSchema = v.variant("type", [
   cmd("vote.close", { voteId: id }),
   cmd("vote.cancel", { voteId: id }),
 
+  /** Recorded by the host once a deck's files are stored (see the upload route). */
+  cmd("deck.add", {
+    deckId: id,
+    title: name,
+    fileName: text(255),
+    itemId: v.nullable(id),
+    slides: v.pipe(v.array(deckSlide), v.minLength(1), v.maxLength(1000)),
+  }),
+  cmd("deck.update", {
+    deckId: id,
+    title: v.optional(name),
+    itemId: v.optional(v.nullable(id)),
+    presenterId: v.optional(v.nullable(id)),
+  }),
+  cmd("deck.remove", { deckId: id }),
+  cmd("presentation.start", { deckId: id, slide: v.optional(index) }),
+  /** One click: the next or previous build step or slide. */
+  cmd("presentation.step", { direction: v.picklist(["next", "prev"]) }),
+  cmd("presentation.goto", { slide: index, step: index }),
+  /** Click a trigger shape on the current slide. */
+  cmd("presentation.trigger", { shape: id }),
+  cmd("presentation.stop", {}),
+
   cmd("display.set", {
     changes: v.strictObject({
       layout: v.optional(
@@ -293,4 +326,13 @@ export const PERMISSIONS: Record<CommandType, "chair" | "officer" | "member"> =
     "vote.close": "officer",
     "vote.cancel": "officer",
     "display.set": "officer",
+    "deck.add": "officer",
+    "deck.update": "officer",
+    "deck.remove": "officer",
+    "presentation.start": "officer",
+    // A deck's presenter may drive it from their phone; decide checks it.
+    "presentation.step": "member",
+    "presentation.goto": "member",
+    "presentation.trigger": "member",
+    "presentation.stop": "officer",
   };

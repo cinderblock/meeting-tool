@@ -5,6 +5,7 @@ export * from "./engine.ts";
 export * from "./events.ts";
 export * from "./protocol.ts";
 export * from "./reduce.ts";
+export * from "./slides.ts";
 export * from "./stack.ts";
 export * from "./types.ts";
 export * from "./view.ts";

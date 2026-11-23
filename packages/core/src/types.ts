@@ -5,6 +5,8 @@
  * outside the state entirely: see `Ephemeral` in `stack.ts`.)
  */
 
+import type { DeckInfo, Presentation } from "./slides.ts";
+
 export type Id = string;
 /** Epoch milliseconds. */
 export type Millis = number;
@@ -332,7 +334,13 @@ export interface Vote {
   revisions: ResultRevision[];
 }
 
-export type DisplayLayout = "standard" | "stack" | "agenda" | "message";
+/** `slides` shows the running presentation full-screen (set by presentation.start). */
+export type DisplayLayout =
+  | "standard"
+  | "stack"
+  | "agenda"
+  | "message"
+  | "slides";
 
 export interface DisplayState {
   layout: DisplayLayout;
@@ -344,6 +352,8 @@ export interface DisplayState {
    * closes so the room sees the result until an officer clears it.
    */
   voteId: Id | null;
+  /** The deck being presented and where it is, or `null`. */
+  presentation: Presentation | null;
 }
 
 export type MeetingPhase = "not_started" | "in_session" | "recess" | "ended";
@@ -371,6 +381,9 @@ export interface MeetingState {
   /** Every vote ever opened, in order. */
   voteOrder: Id[];
   votes: Record<Id, Vote>;
+  /** Slide decks, by id, and their upload order. */
+  decks: Record<Id, DeckInfo>;
+  deckOrder: Id[];
   display: DisplayState;
 }
 

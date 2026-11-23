@@ -1,3 +1,4 @@
+import type { DeckInfo } from "./slides.ts";
 import type {
   Actor,
   AgendaKind,
@@ -141,7 +142,18 @@ export type EventBody =
   /** A hand count entered after close changed the result. */
   | { type: "vote.result_revised"; voteId: Id; result: VoteResult; entryId: Id }
   | { type: "vote.cancelled"; voteId: Id }
-  | { type: "display.changed"; changes: Partial<DisplayState> };
+  | { type: "display.changed"; changes: Partial<DisplayState> }
+  | { type: "deck.added"; deck: DeckInfo }
+  | {
+      type: "deck.updated";
+      deckId: Id;
+      changes: Partial<Pick<DeckInfo, "title" | "itemId" | "presenterId">>;
+    }
+  | { type: "deck.removed"; deckId: Id }
+  | { type: "presentation.started"; deckId: Id; slide: number; step: number }
+  | { type: "presentation.moved"; slide: number; step: number }
+  | { type: "presentation.triggered"; shape: string }
+  | { type: "presentation.stopped" };
 
 export type EventType = EventBody["type"];
 

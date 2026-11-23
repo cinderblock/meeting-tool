@@ -1,5 +1,11 @@
 import { PERMISSIONS, type Command } from "./commands.ts";
 import type { EventBody, MeetingEvent, SecretBallot } from "./events.ts";
+import {
+  firstSlide,
+  nextPosition,
+  previousPosition,
+  type DeckInfo,
+} from "./slides.ts";
 import { currentSpeaker, speakingOrder, type Ephemeral } from "./stack.ts";
 import type { Actor, HandCount, Id, MeetingState, Millis } from "./types.ts";
 import {
@@ -73,7 +79,11 @@ function decideBodies(
 ): EventBody[] {
   const { actor } = ctx;
   const isOfficer = actor.kind === "officer" || actor.kind === "system";
-  if (s.phase === "ended" && !c.type.startsWith("display.")) {
+  if (
+    s.phase === "ended" &&
+    !c.type.startsWith("display.") &&
+    c.type !== "presentation.stop"
+  ) {
     refuse("This meeting has ended.");
   }
 
@@ -86,6 +96,17 @@ function decideBodies(
     s.stack[id] ?? refuse("That stack entry doesn't exist.");
   const timer = (id: Id) => s.timers[id] ?? refuse("That timer doesn't exist.");
   const vote = (id: Id) => s.votes[id] ?? refuse("That vote doesn't exist.");
+  const deckById = (id: Id) =>
+    s.decks[id] ?? refuse("That deck doesn't exist.");
+  /** The running presentation, for its presenter or an officer. */
+  const presenting = () => {
+    const p = s.display.presentation;
+    if (!p) return refuse("Nothing is being presented.");
+    const deck = deckById(p.deckId);
+    if (actor.kind === "member" && deck.presenterId !== actor.participantId)
+      refuse("Only the presenter or an officer can do that.");
+    return { deck, at: { slide: p.slide, step: p.step } };
+  };
   const openVoteById = (id: Id) => {
     const v = vote(id);
     if (v.status !== "open") refuse("That vote isn't open.");
@@ -542,5 +563,74 @@ function decideBodies(
     case "display.set":
       if (c.changes.voteId) vote(c.changes.voteId);
       return [{ type: "display.changed", changes: c.changes }];
+
+    case "deck.add": {
+      if (s.decks[c.deckId]) refuse("That deck already exists.");
+      if (c.itemId) item(c.itemId);
+      const deck: DeckInfo = {
+        id: c.deckId,
+        title: c.title,
+        fileName: c.fileName,
+        itemId: c.itemId,
+        slides: c.slides,
+        presenterId: null,
+        addedAt: ctx.now,
+        addedBy: actorName(actor),
+      };
+      return [{ type: "deck.added", deck }];
+    }
+    case "deck.update": {
+      deckById(c.deckId);
+      if (c.itemId) item(c.itemId);
+      if (c.presenterId) participant(c.presenterId);
+      const { deckId, type: _type, ...changes } = c;
+      return [{ type: "deck.updated", deckId, changes }];
+    }
+    case "deck.remove": {
+      deckById(c.deckId);
+      const events: EventBody[] = [];
+      if (s.display.presentation?.deckId === c.deckId)
+        events.push({ type: "presentation.stopped" });
+      events.push({ type: "deck.removed", deckId: c.deckId });
+      return events;
+    }
+    case "presentation.start": {
+      const deck = deckById(c.deckId);
+      const slide = c.slide ?? firstSlide(deck);
+      if (slide >= deck.slides.length) refuse("That slide doesn't exist.");
+      return [
+        { type: "presentation.started", deckId: deck.id, slide, step: 0 },
+      ];
+    }
+    case "presentation.step": {
+      const { deck, at } = presenting();
+      const to =
+        c.direction === "next"
+          ? nextPosition(deck, at)
+          : previousPosition(deck, at);
+      if (!to)
+        refuse(
+          c.direction === "next"
+            ? "That's the end of the deck."
+            : "That's the start of the deck.",
+        );
+      return [{ type: "presentation.moved", slide: to!.slide, step: to!.step }];
+    }
+    case "presentation.goto": {
+      const { deck } = presenting();
+      const slide = deck.slides[c.slide];
+      if (!slide) refuse("That slide doesn't exist.");
+      if (c.step > slide!.steps) refuse("That slide has fewer steps.");
+      return [{ type: "presentation.moved", slide: c.slide, step: c.step }];
+    }
+    case "presentation.trigger": {
+      const { deck, at } = presenting();
+      if (!deck.slides[at.slide]?.triggers.some((t) => t.shape === c.shape))
+        refuse("That isn't a trigger on this slide.");
+      return [{ type: "presentation.triggered", shape: c.shape }];
+    }
+    case "presentation.stop":
+      if (!s.display.presentation) refuse("Nothing is being presented.");
+      return [{ type: "presentation.stopped" }];
   }
 }
