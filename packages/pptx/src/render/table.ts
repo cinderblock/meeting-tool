@@ -184,6 +184,30 @@ export function renderTable(
   let texts = "";
   let borders = "";
   const doc = ctx.paint.doc;
+
+  // The style's table-wide background (a:tblBg), under every cell.
+  const tblBg = style?.get("tblBg");
+  if (tblBg) {
+    const total = {
+      x: 0,
+      y: 0,
+      w: sum(cols, 0, nCols),
+      h: sum(heights, 0, nRows),
+    };
+    let bgFill = fillOf(tblBg);
+    let bgPaint: PaintContext = ctx.paint;
+    const ref = styleRef(path(tblBg, "a:fillRef"), ctx.paint.colors);
+    if (!bgFill && ref) {
+      bgFill = refFill(ctx.paint.theme, ref.idx);
+      if (ref.color)
+        bgPaint = {
+          ...bgPaint,
+          colors: { ...bgPaint.colors, phClr: ref.color },
+        };
+    }
+    if (bgFill && bgFill.localName !== "noFill")
+      fills += `<rect width="${total.w}" height="${total.h}"${fillAttrs(bgFill, bgPaint, total)}/>`;
+  }
   cells.forEach((cell, i) => {
     const { body, parts, tcPr } = layouts[i]!;
     const x = sum(cols, 0, cell.col);
@@ -213,7 +237,8 @@ export function renderTable(
       }
     }
     if (fill && fill.localName !== "noFill")
-      fills += `<rect x="${x}" y="${y}" width="${w}" height="${h}"${fillAttrs(fill, paint, box)}/>`;
+      // Crisp edges: adjacent cells antialiased separately leave faint seams between them.
+      fills += `<rect x="${x}" y="${y}" width="${w}" height="${h}" shape-rendering="crispEdges"${fillAttrs(fill, paint, box)}/>`;
 
     // Borders: each edge from the cell, else the style (outer edges vs inside lines).
     const edges: [string, string, string, number, number, number, number][] = [

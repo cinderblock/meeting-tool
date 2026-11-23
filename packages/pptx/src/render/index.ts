@@ -6,6 +6,7 @@ import type { FontLibrary } from "../text/fonts.ts";
 import type { TextStyleContext } from "../text/style.ts";
 import { colorChoice, readColor, svgColor } from "./color.ts";
 import { renderGraphicFrame } from "./frame.ts";
+import { imageSize } from "./image.ts";
 import {
   fillAttrs,
   fillOf,
@@ -80,6 +81,8 @@ export function createRenderer(
       colors,
       doc,
       media,
+      imageSize: (p) =>
+        pres.pkg.has(p) ? imageSize(pres.pkg.bytes(p)) : undefined,
       part,
       rel: (id) => pres.pkg.rel(part, id)?.target,
       warn: (m) => {

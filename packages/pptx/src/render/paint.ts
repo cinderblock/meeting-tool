@@ -10,6 +10,7 @@ import {
   type Rgba,
 } from "./color.ts";
 import type { SvgDoc } from "./svg.ts";
+import type { ImageSize } from "./image.ts";
 import type { Theme } from "./theme.ts";
 
 export interface Box {
@@ -25,6 +26,8 @@ export interface PaintContext {
   doc: SvgDoc;
   /** Adds a part (picture) to the deck's media and returns its path there. */
   media(part: string): string | undefined;
+  /** A picture part's pixel size and resolution. */
+  imageSize(part: string): ImageSize | undefined;
   /** The part the shape's relationships belong to (for r:embed). */
   part: string;
   rel(id: string | undefined): string | undefined;
@@ -113,7 +116,7 @@ function gradient(g: Element, ctx: PaintContext, box: Box): string {
       color: svgColor(readColor(colorChoice(gs), ctx.colors)),
     }))
     .sort((a, b) => a.pos - b.pos);
-  const stopXml = stops
+  const stopXml = linearLightStops(stops)
     .map(
       (s) =>
         `<stop offset="${round(s.pos, 4)}" stop-color="${s.color.color}"${s.color.opacity < 1 ? ` stop-opacity="${s.color.opacity}"` : ""}/>`,
@@ -137,24 +140,56 @@ function gradient(g: Element, ctx: PaintContext, box: Box): string {
       Math.hypot(cx, 1 - cy),
       Math.hypot(1 - cx, 1 - cy),
     );
-    // circle: an ellipse fitted to the shape. rect and shape are drawn the same way for
-    // now (a known approximation).
+    if (attr(pathEl, "path") !== "circle") {
+      // rect (and shape, approximated as rect): rectangular rings from the fill-to
+      // rectangle out to the edges, which SVG has no gradient for. Four trapezoids, each
+      // with its own linear ramp, in a pattern the shape is filled with.
+      const ir = 1 - rr;
+      const ib = 1 - b;
+      const ramps: [string, number, number, number, number][] = [
+        // polygon, then the ramp's start (pos 0, inner edge) and end (pos 1, outer edge)
+        [`0,0 1,0 ${ir},${t} ${l},${t}`, 0, t, 0, 0],
+        [`${l},${ib} ${ir},${ib} 1,1 0,1`, 0, ib, 0, 1],
+        [`0,0 ${l},${t} ${l},${ib} 0,1`, l, 0, 0, 0],
+        [`${ir},${t} 1,0 1,1 ${ir},${ib}`, ir, 0, 1, 0],
+      ];
+      let body = `<rect x="${l}" y="${t}" width="${Math.max(ir - l, 0)}" height="${Math.max(ib - t, 0)}" fill="${stops[0]?.color.color ?? "none"}"/>`;
+      ramps.forEach(([poly, x1, y1, x2, y2], i) => {
+        const vertical = i < 2;
+        const from = vertical ? y1 : x1;
+        const to = vertical ? y2 : x2;
+        if (Math.abs(from - to) < 1e-6) return;
+        const gid = ctx.doc.id("g");
+        ctx.doc.def(
+          `<linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="${vertical ? 0 : from}" y1="${vertical ? from : 0}" x2="${vertical ? 0 : to}" y2="${vertical ? to : 0}">${stopXml}</linearGradient>`,
+        );
+        body += `<polygon points="${poly}" fill="url(#${gid})"/>`;
+      });
+      ctx.doc.def(
+        `<pattern id="${id}" patternUnits="userSpaceOnUse" x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}"><g transform="scale(${box.w} ${box.h})">${body}</g></pattern>`,
+      );
+      return id;
+    }
+    // circle: an ellipse fitted to the shape.
     ctx.doc.def(
       `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${round(cx, 4)}" cy="${round(cy, 4)}" r="${round(radius, 4)}" gradientTransform="translate(${box.x} ${box.y}) scale(${box.w} ${box.h})">${stopXml}</radialGradient>`,
     );
     return id;
   }
-  // Linear: angle clockwise from the x axis. Scaled gradients stretch with the shape.
+  // Linear: angle clockwise from the x axis. A scaled gradient is defined on the unit
+  // square and stretched with the shape, which is exactly SVG's objectBoundingBox units.
   const ang = ((num(lin, "ang") ?? 0) / 60000) * (Math.PI / 180);
   const scaled = bool(lin, "scaled") ?? false;
-  let dx = Math.cos(ang);
-  let dy = Math.sin(ang);
+  const dx = Math.cos(ang);
+  const dy = Math.sin(ang);
   if (scaled) {
-    dx *= box.w;
-    dy *= box.h;
-    const n = Math.hypot(dx, dy) || 1;
-    dx /= n;
-    dy /= n;
+    // Measured from PowerPoint's renders (fills.pptx slide 7): the ramp runs a length of 1
+    // through the centre of the unit square, so at 45° the corners hold the end colours.
+    const half = 0.5;
+    ctx.doc.def(
+      `<linearGradient id="${id}" x1="${round(0.5 - dx * half, 4)}" y1="${round(0.5 - dy * half, 4)}" x2="${round(0.5 + dx * half, 4)}" y2="${round(0.5 + dy * half, 4)}">${stopXml}</linearGradient>`,
+    );
+    return id;
   }
   const half = (Math.abs(dx) * box.w + Math.abs(dy) * box.h) / 2;
   const cx = box.x + box.w / 2;
@@ -257,9 +292,10 @@ export function pictureFill(
     const id = ctx.doc.id("t");
     const sx = (num(tile, "sx") ?? 100000) / 100000;
     const sy = (num(tile, "sy") ?? 100000) / 100000;
-    // Without the image's pixel size here, a tile is drawn at 1 inch × the scale.
-    const tw = 914400 * sx;
-    const th = 914400 * sy;
+    // A tile is the picture at its own resolution, scaled by sx/sy.
+    const size = part ? ctx.imageSize(part) : undefined;
+    const tw = size ? (size.width / size.dpiX) * 914400 * sx : 914400 * sx;
+    const th = size ? (size.height / size.dpiY) * 914400 * sy : 914400 * sy;
     ctx.doc.def(
       `<pattern id="${id}" patternUnits="userSpaceOnUse" x="${box.x + (num(tile, "tx") ?? 0)}" y="${box.y + (num(tile, "ty") ?? 0)}" width="${tw}" height="${th}"><image href="${href}" width="${tw}" height="${th}" preserveAspectRatio="none"/></pattern>`,
     );
@@ -415,4 +451,45 @@ function marker(
 export function round(v: number, places = 0): number {
   const f = 10 ** places;
   return Math.round(v * f) / f;
+}
+
+/**
+ * PowerPoint blends gradient colours in linear light (gamma 2.2), so the midpoint of a
+ * light-to-dark gradient is lighter than an sRGB blend; measured from its renders. SVG in
+ * Chrome blends in sRGB (color-interpolation isn't honoured), so the blend is spelled out
+ * with intermediate stops.
+ */
+function linearLightStops(
+  stops: { pos: number; color: { color: string; opacity: number } }[],
+): { pos: number; color: { color: string; opacity: number } }[] {
+  const out: typeof stops = [];
+  const lin = (hex: string) =>
+    [1, 3, 5].map((i) =>
+      Math.pow(parseInt(hex.slice(i, i + 2), 16) / 255, 2.2),
+    );
+  const hex = (v: number) =>
+    Math.round(Math.pow(Math.min(Math.max(v, 0), 1), 1 / 2.2) * 255)
+      .toString(16)
+      .padStart(2, "0");
+  for (let i = 0; i < stops.length; i++) {
+    const a = stops[i]!;
+    out.push(a);
+    const b = stops[i + 1];
+    if (!b || a.color.color === "none" || b.color.color === "none") continue;
+    const la = lin(a.color.color);
+    const lb = lin(b.color.color);
+    const N = 8;
+    for (let k = 1; k < N; k++) {
+      const t = k / N;
+      const c = la.map((v, j) => v * (1 - t) + lb[j]! * t);
+      out.push({
+        pos: a.pos + (b.pos - a.pos) * t,
+        color: {
+          color: `#${c.map(hex).join("")}`,
+          opacity: a.color.opacity * (1 - t) + b.color.opacity * t,
+        },
+      });
+    }
+  }
+  return out;
 }
