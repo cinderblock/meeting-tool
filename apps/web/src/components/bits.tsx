@@ -35,6 +35,62 @@ export function Qr({ value, label }: { value: string; label: string }) {
   );
 }
 
+/**
+ * A link for someone else, shown once: its QR code to scan from this screen, and
+ * the URL to copy or share. Only the link's hash is kept, so closing this loses it.
+ */
+export function Handout({
+  url,
+  expiresAt,
+  label,
+  onClose,
+}: {
+  url: string;
+  expiresAt: number;
+  label: string;
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="handout">
+      <Qr value={url} label={`QR code: ${label}`} />
+      <code>{url}</code>
+      <span className="small muted">
+        Works once, until {new Date(expiresAt).toLocaleString()}.
+      </span>
+      <span className="row">
+        <button
+          type="button"
+          className="btn-small"
+          onClick={async () => {
+            await navigator.clipboard.writeText(url);
+            setCopied(true);
+          }}
+        >
+          {copied ? "Copied" : "Copy link"}
+        </button>
+        {"share" in navigator && (
+          <button
+            type="button"
+            className="btn-small"
+            onClick={() =>
+              navigator.share({ title: label, url }).catch((err: Error) => {
+                // Closing the share sheet isn't a failure.
+                if (err.name !== "AbortError") throw err;
+              })
+            }
+          >
+            Share…
+          </button>
+        )}
+        <button type="button" className="btn-small" onClick={onClose}>
+          Done
+        </button>
+      </span>
+    </div>
+  );
+}
+
 export function Person({ person }: { person: PersonRef }) {
   return (
     <span>

@@ -5,13 +5,17 @@ import {
   formatDuration,
   type AgendaItem,
   type AgendaKind,
+  type CheckinLinkRequest,
+  type CheckinLinkResponse,
   type DisplayLayout,
+  type Location,
   type MeetingView,
   type ProgressiveTier,
 } from "@meeting/core";
 import {
   confirmTwice,
   fromMinutes,
+  Handout,
   Segmented,
   minutes,
   Person,
@@ -584,12 +588,32 @@ export function DisplayPanel({ view, run }: { view: MeetingView; run: Run }) {
 export function ParticipantsPanel({
   view,
   run,
+  token,
 }: {
   view: MeetingView;
   run: Run;
+  token: string;
 }) {
   const people = view.officer!.participants;
   const [filter, setFilter] = useState("");
+  const [handout, setHandout] = useState<
+    (CheckinLinkResponse & { name: string }) | null
+  >(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const issue = async (request: CheckinLinkRequest, name: string) => {
+    setLinkError(null);
+    try {
+      const link = await api<CheckinLinkResponse>(at("/api/checkin-links"), {
+        body: request,
+        token,
+      });
+      setHandout({ ...link, name });
+      return link;
+    } catch (err) {
+      setLinkError((err as Error).message);
+      return null;
+    }
+  };
   const [onlyUncredentialed, setOnlyUncredentialed] = useState(false);
   const shown = people.filter(
     (p) =>
@@ -609,6 +633,36 @@ export function ParticipantsPanel({
           {anyone ? "anyone may vote" : `${voting} voting`}
         </span>
       </summary>
+      {handout ? (
+        <div className="stack-v" style={{ margin: "0.5rem 0" }}>
+          <strong>{handout.name}'s check-in link</strong>
+          <span className="small muted">
+            Have them scan it, or send it to them. Making a new one signs out
+            the phone this one let in.
+          </span>
+          <Handout
+            url={handout.url}
+            expiresAt={handout.expiresAt}
+            label={`check-in link for ${handout.name}`}
+            onClose={() => setHandout(null)}
+          />
+        </div>
+      ) : (
+        <CheckIn
+          canVote={!anyone}
+          onCheckIn={async (request, voting) => {
+            const link = await issue(request, request.name);
+            if (link && voting)
+              await run({
+                type: "participant.credential",
+                id: link.participantId,
+                voting: true,
+              });
+            return link !== null;
+          }}
+        />
+      )}
+      {linkError && <p className="error">{linkError}</p>}
       <div className="row" style={{ margin: "0.5rem 0", flexWrap: "nowrap" }}>
         <input
           placeholder="Filter…"
@@ -628,25 +682,26 @@ export function ParticipantsPanel({
       </div>
       <ul className="list">
         {shown.map((p) => (
-          <li key={p.id}>
+          <li key={p.id} className="participant">
             <span
               className="stack-v"
-              style={{ flex: 1, minWidth: 0, gap: "0.25rem" }}
+              style={{ flex: "1 1 16rem", minWidth: 0, gap: "0.25rem" }}
             >
               <Person person={p} />
               {(anyone || p.voting) && p.location === "room" && (
                 <VotingMethod person={p} rooms={rooms} run={run} />
               )}
             </span>
+            <button
+              className="btn-small"
+              onClick={() => void issue({ participantId: p.id }, p.name)}
+            >
+              Link
+            </button>
             {!anyone && (
               <button
                 className={`btn-small ${p.voting ? "btn-on" : ""}`}
                 aria-pressed={p.voting}
-                title={
-                  p.voting
-                    ? "Credentialed to vote. Click to revoke."
-                    : "Not credentialed. Click once you've checked membership."
-                }
                 onClick={() =>
                   run({
                     type: "participant.credential",
@@ -675,6 +730,74 @@ export function ParticipantsPanel({
 }
 
 type Participant = NonNullable<MeetingView["officer"]>["participants"][number];
+
+/**
+ * The check-in desk: someone arrives, an officer types their name and hands
+ * them their own link as a QR code. It works once, on the phone that opens it.
+ */
+function CheckIn({
+  canVote,
+  onCheckIn,
+}: {
+  canVote: boolean;
+  onCheckIn: (
+    request: { name: string; location: Location },
+    voting: boolean,
+  ) => Promise<boolean>;
+}) {
+  const [name, setName] = useState("");
+  const [location, setLocation] = useState<Location>("room");
+  const [voting, setVoting] = useState(true);
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="stack-v"
+      style={{ gap: "0.4rem", margin: "0.5rem 0" }}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        if (await onCheckIn({ name: name.trim(), location }, canVote && voting))
+          setName("");
+        setBusy(false);
+      }}
+    >
+      <label>
+        Check someone in
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Their name"
+          maxLength={80}
+        />
+      </label>
+      <div className="row" style={{ gap: "0.4rem" }}>
+        <Segmented
+          label="Where they are"
+          value={location}
+          onChange={setLocation}
+          options={[
+            ["room", "In the room"],
+            ["remote", "Online"],
+          ]}
+        />
+        {canVote && (
+          <Segmented
+            label="Voting"
+            value={voting ? "yes" : "no"}
+            onChange={(v) => setVoting(v === "yes")}
+            options={[
+              ["yes", "Member, can vote"],
+              ["no", "Not voting"],
+            ]}
+          />
+        )}
+      </div>
+      <button className="btn-primary" disabled={busy || !name.trim()}>
+        Check in and show their link
+      </button>
+    </form>
+  );
+}
 
 /**
  * How an in-room voter votes, and in which room: one method each, so a hand
@@ -934,6 +1057,17 @@ export function SettingsPanel({ view, run }: { view: MeetingView; run: Run }) {
             </option>
           </select>
         </label>
+        <Segmented
+          label="How members get in"
+          value={config.joining}
+          onChange={(joining) =>
+            run({ type: "meeting.configure", config: { joining } })
+          }
+          options={[
+            ["open", "Anyone with the join link"],
+            ["links", "Only check-in links"],
+          ]}
+        />
         <RoomsSetting rooms={config.rooms} run={run} />
         <label className="inline">
           <input

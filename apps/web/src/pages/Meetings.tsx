@@ -1,11 +1,18 @@
 import { useEffect, useState } from "react";
 import type {
   CloudAccount,
+  CloudLink,
   CloudMeeting,
-  CloudOfficer,
+  CloudOfficers,
   OfficerRole,
 } from "@meeting/core";
-import { confirmTwice, Segmented, useToast } from "../components/bits.tsx";
+import {
+  confirmTwice,
+  Handout,
+  Segmented,
+  useToast,
+} from "../components/bits.tsx";
+import { signInWithPasskey, signOut } from "../lib/passkey.ts";
 import { api } from "../lib/session.ts";
 
 /** Only a path on this site: never send someone off to another one after sign-in. */
@@ -15,16 +22,16 @@ function nextPath(): string | null {
 }
 
 /**
- * The Cloudflare host's front page: sign in, then your meetings. Each meeting
- * links to its officer console, display and join page, and its chairs choose
- * who else may run it.
+ * The Cloudflare host's front page: sign in with a passkey, then your meetings.
+ * Each meeting links to its officer console, display and join page, and its
+ * chairs invite the other officers.
  */
 export function Meetings() {
   const [me, setMe] = useState<CloudAccount | null | undefined>(undefined);
   const [problem, setProblem] = useState<string | null>(null);
   const [toast] = useToast();
 
-  useEffect(() => {
+  const load = () =>
     api<CloudAccount | null>("/api/cloud/me").then(
       (account) => {
         const next = nextPath();
@@ -36,98 +43,63 @@ export function Meetings() {
           "This page is for the hosted version. On a meeting computer, open /chair instead.",
         ),
     );
+  useEffect(() => {
+    void load();
   }, []);
 
   if (problem) return <main className="page banner">{problem}</main>;
   if (me === undefined) return <main className="page empty">Loading…</main>;
   return (
     <main className="page stack-v">
-      {me ? <MeetingList me={me} /> : <SignIn />}
+      {me ? <MeetingList me={me} /> : <SignIn onSignedIn={load} />}
       {toast}
     </main>
   );
 }
 
-function SignIn() {
-  const [email, setEmail] = useState("");
-  const [sent, setSent] = useState(false);
+function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  if (sent) {
-    return (
-      <>
-        <h1>Check your email</h1>
-        <p>
-          We sent a sign-in link to <strong>{email}</strong>. Open it on this
-          device.
-        </p>
-        <button className="btn-small" onClick={() => setSent(false)}>
-          Use a different email
-        </button>
-      </>
-    );
-  }
   return (
-    <form
-      className="stack-v"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setBusy(true);
-        setError(null);
-        try {
-          await authCall("/api/auth/sign-in/magic-link", {
-            email,
-            callbackURL: nextPath() ?? "/meetings",
-          });
-          setSent(true);
-        } catch (err) {
-          setError((err as Error).message);
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
+    <>
       <h1>Sign in</h1>
       <p className="muted">
-        We'll email you a link. Members sign in to join a meeting; officers to
-        run one.
+        With the passkey you made from your registration link: your phone or
+        computer's screen lock, Face ID or fingerprint.
       </p>
-      <label>
-        Email
-        <input
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          autoComplete="email"
-          required
-          autoFocus
-        />
-      </label>
       {error && <p className="error">{error}</p>}
-      <button className="btn-primary" disabled={busy}>
-        {busy ? "Sending…" : "Email me a sign-in link"}
+      <button
+        className="btn-primary btn-big"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            await signInWithPasskey();
+            onSignedIn();
+          } catch (err) {
+            setError((err as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? "Waiting for your passkey…" : "Sign in with a passkey"}
       </button>
-    </form>
+      <p className="small muted">
+        No account? Officers get a registration link from a chair. Members don't
+        need one: join with the meeting's link or the one the check-in desk
+        gives you.
+      </p>
+    </>
   );
-}
-
-/** better-auth's endpoints answer errors as `{ message }`, not `{ error }`. */
-async function authCall(path: string, body: unknown) {
-  const res = await fetch(path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const data = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(data.message ?? `Request failed (${res.status})`);
-  }
 }
 
 function MeetingList({ me }: { me: CloudAccount }) {
   const [meetings, setMeetings] = useState<CloudMeeting[] | null>(null);
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [deviceLink, setDeviceLink] = useState<CloudLink | null>(null);
   const load = () =>
     api<CloudMeeting[]>("/api/cloud/meetings").then(setMeetings, (err) =>
       setError((err as Error).message),
@@ -140,17 +112,46 @@ function MeetingList({ me }: { me: CloudAccount }) {
     <>
       <header className="row">
         <h1 style={{ flex: 1 }}>Meetings</h1>
-        <span className="small muted">{me.email}</span>
+        <span className="small muted">{me.name}</span>
         <button
           className="btn-small"
           onClick={async () => {
-            await authCall("/api/auth/sign-out", {});
+            try {
+              setDeviceLink(
+                await api<CloudLink>("/api/cloud/me/device-link", { body: {} }),
+              );
+            } catch (err) {
+              setError((err as Error).message);
+            }
+          }}
+        >
+          Add a device
+        </button>
+        <button
+          className="btn-small"
+          onClick={async () => {
+            await signOut();
             location.reload();
           }}
         >
           Sign out
         </button>
       </header>
+      {deviceLink && (
+        <section className="card stack-v">
+          <h2>Add a device</h2>
+          <p className="small muted" style={{ margin: 0 }}>
+            Scan this on the other device, or send yourself the link. It makes a
+            passkey there for your account.
+          </p>
+          <Handout
+            url={deviceLink.url}
+            expiresAt={deviceLink.expiresAt}
+            label={`a passkey for ${me.name}`}
+            onClose={() => setDeviceLink(null)}
+          />
+        </section>
+      )}
       {error && <p className="error">{error}</p>}
       {meetings?.length === 0 && (
         <p className="muted">
@@ -238,18 +239,28 @@ const ROLE_OPTIONS = [
   ["facilitator", "Facilitator"],
   ["chair", "Chair"],
 ] as const;
+const roleName = (role: OfficerRole) =>
+  role === "chair" ? "Chair" : "Facilitator";
 
-/** Who may open this meeting's officer console, by account email. */
+/** Who may open this meeting's officer console, and invites still open. */
 function Officers({ meetingId, me }: { meetingId: string; me: CloudAccount }) {
-  const [officers, setOfficers] = useState<CloudOfficer[] | null>(null);
-  const [email, setEmail] = useState("");
+  const [data, setData] = useState<CloudOfficers | null>(null);
+  const [name, setName] = useState("");
   const [role, setRole] = useState<OfficerRole>("facilitator");
+  const [invite, setInvite] = useState<(CloudLink & { name: string }) | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
-  const path = `/api/cloud/meetings/${meetingId}/officers`;
-  const call = async (method: string, body?: unknown) => {
+  const path = `/api/cloud/meetings/${meetingId}`;
+  const call = async (sub: string, method: string, body?: unknown) => {
     setError(null);
     try {
-      setOfficers(await api<CloudOfficer[]>(path, { method, body }));
+      setData(
+        await api<CloudOfficers>(`${path}/${sub}`, {
+          method,
+          body,
+        }),
+      );
       return true;
     } catch (err) {
       setError((err as Error).message);
@@ -259,61 +270,106 @@ function Officers({ meetingId, me }: { meetingId: string; me: CloudAccount }) {
   return (
     <details
       onToggle={(e) => {
-        if ((e.target as HTMLDetailsElement).open && !officers)
-          void call("GET");
+        if ((e.target as HTMLDetailsElement).open && !data)
+          void call("officers", "GET");
       }}
     >
       <summary className="small">Officers</summary>
       <ul className="list">
-        {officers?.map((o) => (
-          <li key={o.email}>
-            <span style={{ flex: 1, minWidth: 0 }}>{o.email}</span>
-            <span className="small muted">
-              {o.role === "chair" ? "Chair" : "Facilitator"}
-            </span>
-            {o.email !== me.email && (
-              <button
-                className="btn-small btn-danger"
-                onClick={() => {
-                  if (confirmTwice(`Remove ${o.email} as an officer?`))
-                    void call("DELETE", { email: o.email });
-                }}
-              >
-                Remove
-              </button>
+        {data?.officers.map((o) => (
+          <li key={o.userId}>
+            <span style={{ flex: 1, minWidth: 0 }}>{o.name}</span>
+            {o.userId === me.id ? (
+              <span className="small muted">{roleName(o.role)} (you)</span>
+            ) : (
+              <>
+                <Segmented
+                  label={`${o.name}'s role`}
+                  value={o.role}
+                  onChange={(r) =>
+                    void call("officers", "POST", { userId: o.userId, role: r })
+                  }
+                  options={ROLE_OPTIONS}
+                />
+                <button
+                  className="btn-small btn-danger"
+                  onClick={() => {
+                    if (confirmTwice(`Remove ${o.name} as an officer?`))
+                      void call("officers", "DELETE", { userId: o.userId });
+                  }}
+                >
+                  Remove
+                </button>
+              </>
             )}
           </li>
         ))}
+        {data?.invites.map((i) => (
+          <li key={i.id}>
+            <span style={{ flex: 1, minWidth: 0 }} className="muted">
+              {i.name ?? "Unnamed invite"} · invited as {roleName(i.role)}
+            </span>
+            <button
+              className="btn-small"
+              onClick={() => void call("invites", "DELETE", { id: i.id })}
+            >
+              Cancel invite
+            </button>
+          </li>
+        ))}
       </ul>
-      <form
-        className="stack-v"
-        style={{ gap: "0.4rem", marginTop: "0.5rem" }}
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (await call("POST", { email, role })) setEmail("");
-        }}
-      >
-        <label>
-          Add an officer by email
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
+      {invite ? (
+        <div className="stack-v" style={{ marginTop: "0.5rem" }}>
+          <p className="small" style={{ margin: 0 }}>
+            Give {invite.name || "them"} this link. It makes their account with
+            a passkey, or adds the role to the account they already have.
+          </p>
+          <Handout
+            url={invite.url}
+            expiresAt={invite.expiresAt}
+            label={`officer invite for ${invite.name || "a new officer"}`}
+            onClose={() => {
+              setInvite(null);
+              void call("officers", "GET");
+            }}
           />
-        </label>
-        <Segmented
-          label="Role"
-          value={role}
-          onChange={setRole}
-          options={ROLE_OPTIONS}
-        />
-        {error && <p className="error">{error}</p>}
-        <button>Add officer</button>
-        <p className="small faint" style={{ margin: 0 }}>
-          They sign in with that email, then open the officer console.
-        </p>
-      </form>
+        </div>
+      ) : (
+        <form
+          className="stack-v"
+          style={{ gap: "0.4rem", marginTop: "0.5rem" }}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            try {
+              const link = await api<CloudLink>(`${path}/invites`, {
+                body: { name: name.trim(), role },
+              });
+              setInvite({ ...link, name: name.trim() });
+              setName("");
+            } catch (err) {
+              setError((err as Error).message);
+            }
+          }}
+        >
+          <label>
+            Invite an officer <span className="faint small">(their name)</span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={80}
+            />
+          </label>
+          <Segmented
+            label="Role"
+            value={role}
+            onChange={setRole}
+            options={ROLE_OPTIONS}
+          />
+          {error && <p className="error">{error}</p>}
+          <button>Make an invite link</button>
+        </form>
+      )}
     </details>
   );
 }

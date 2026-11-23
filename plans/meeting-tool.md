@@ -624,17 +624,16 @@ here officers are chair or facilitator, and any officer enters hand counts).
 - [x] Combined with meeting-app (2026-11-22): the vote record (hand counts per room,
       recounts, corrections, secret ballots) in core, one `MeetingEngine` behind an
       `EventStore` seam, and `apps/cloud` running locally under `wrangler dev`.
-- [ ] Cloudflare host (the Workers build is the one to host; user, 2026-11-22: "i thought
-      we designed this to run on workers, not my server"; the noook tunnel idea is
-      dropped). Before deploying: registration-link and passkey sign-in (decided, not built:
-      `apps/cloud` still has better-auth magic links); the Cloudflare account and hostname
-      (question 7: a Worker's custom domain must be in the zone's account); a public GitHub
-      repo with Workers Builds (question 11); D1 `meeting-cloud`, R2 `meeting-decks`, the
-      `BETTER_AUTH_SECRET` secret. Then teller/check-in roles, hibernation, phone testing.
-- [ ] Check-in desk links (user, 2026-11-22): the desk issues each in-person member their
-      own single-use join link or QR, instead of an open sign-up link. It binds to the first
-      device that opens it, so nobody joins twice; issuing a new one signs out the old
-      device. In core, so both hosts get it.
+- [~] Cloudflare host (the Workers build is the one to host; user, 2026-11-22: "i thought
+  we designed this to run on workers, not my server"; the noook tunnel idea is
+  dropped). Passkey accounts from registration links are built (2026-11-22); deploying
+  to the SVDSA Test Account is staged step by step in `plans/cloud-host.md`. Then
+  teller/check-in roles, hibernation, phone testing.
+- [x] Check-in desk links (user, 2026-11-22; built 2026-11-22, both hosts): the desk
+      issues each in-person member their own single-use join link or QR, instead of an
+      open sign-up link. It binds to the first device that opens it, so nobody joins
+      twice; issuing a new one signs out the old device. `joining: "links"` turns the
+      open join page off.
 - [ ] Shadow-run readiness for the next general meeting: one person driving chair,
       stack and display from one laptop.
 - [ ] Rule-set configuration: SV DSA variant vs RONR (needs the chapter's rules).
@@ -669,8 +668,10 @@ here officers are chair or facilitator, and any officer enters hand counts).
 6. ~~First real meeting~~ Answered: a shadow run by the user at the next general
    meeting they attend. Original: is there a target date or meeting type (general meeting,
    steering, working group) to aim phase 2 at?
-7. ~~Hostname~~ Answered: the user's test SV DSA Cloudflare account for now; which
-   hostname is still to pick, with per-change approval. Original: when it's time, whose Cloudflare account and which domain carries the
+7. ~~Hostname~~ Answered: the user's test SV DSA Cloudflare account for now, on its
+   workers.dev hostname, not isozilla (user, 2026-11-22: "we can set it up on svdsa
+   account and use that worker domain and not use isozilla"). The Worker's name is
+   still the user's pick; see `plans/cloud-host.md`. Original: when it's time, whose Cloudflare account and which domain carries the
    tunnel? A sub-domain of the user's own domain while piloting? (Needs explicit
    approval when it comes up; not now.)
 

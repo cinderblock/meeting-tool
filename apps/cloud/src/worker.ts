@@ -1,10 +1,14 @@
 import type {
+  CheckinLinkResponse,
   CloudAccount,
+  CloudInvite,
+  CloudLink,
+  CloudLinkInfo,
   CloudMeeting,
-  CloudOfficer,
+  CloudOfficers,
   OfficerRole,
 } from "@meeting/core";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import * as v from "valibot";
 import { createAuth, type Session } from "./auth.ts";
@@ -15,6 +19,14 @@ import {
   isPublicDeckFile,
   unpackDeck,
 } from "@meeting/slideshow/bundle";
+import {
+  applyGrant,
+  DEVICE_TTL_MS,
+  INVITE_TTL_MS,
+  issueLink,
+  openLink,
+  useLink,
+} from "./links.ts";
 import { removeDeckFiles, type Account } from "./meeting-do.ts";
 import { newId } from "./tokens.ts";
 
@@ -28,18 +40,26 @@ const JoinSchema = v.strictObject({
 const TitleSchema = v.strictObject({
   title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
 });
-const email = v.pipe(
-  v.string(),
-  v.trim(),
-  v.toLowerCase(),
-  v.email(),
-  v.maxLength(254),
-);
-const OfficerSchema = v.strictObject({
-  email,
-  role: v.picklist(["chair", "facilitator"]),
+const secret = v.pipe(v.string(), v.minLength(20), v.maxLength(200));
+const id = v.pipe(v.string(), v.minLength(1), v.maxLength(64));
+const role = v.picklist(["chair", "facilitator"]);
+const LinkSchema = v.strictObject({ token: secret });
+const RegistrationSchema = v.strictObject({
+  token: secret,
+  name: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(80))),
 });
-const RemoveOfficerSchema = v.strictObject({ email });
+const InviteSchema = v.strictObject({
+  name: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(80))),
+  role,
+});
+const CancelInviteSchema = v.strictObject({ id });
+const OfficerSchema = v.strictObject({ userId: id, role });
+const RemoveOfficerSchema = v.strictObject({ userId: id });
+const CheckinLinkSchema = v.union([
+  v.strictObject({ participantId: id }),
+  JoinSchema,
+]);
+const CheckinSchema = v.strictObject({ code: secret });
 
 /** A failure with an HTTP status, turned into a JSON error response. */
 class HttpError extends Error {
@@ -77,8 +97,9 @@ async function body<T extends v.GenericSchema>(
  * The Cloudflare host: many meetings, each in its own Durable Object, with
  * better-auth accounts in D1. Routes:
  *
- * - `/api/auth/*`: better-auth (magic-link sign-in).
- * - `/api/cloud/...`: your account, your meetings, a meeting's officers.
+ * - `/api/auth/*`: better-auth (passkeys; accounts come from registration links).
+ * - `/api/cloud/...`: your account, registration links, your meetings, a
+ *   meeting's officers and invites.
  * - `/m/<id>/ws` and `/m/<id>/api/...`: one meeting's socket and API, the same
  *   protocol as the server's `/ws` and `/api/...`.
  * - Everything else: the web app's files; any page path gets `index.html`.
@@ -119,9 +140,9 @@ async function route(req: Request, env: Env): Promise<Response> {
   const account = async (): Promise<Account> => {
     const s = await getSession();
     if (!s) throw new HttpError(401, "Sign in first.");
-    return { userId: s.user.id, email: s.user.email, name: s.user.name };
+    return { userId: s.user.id, name: s.user.name };
   };
-  const roleIn = async (meetingId: string, email: string) =>
+  const roleIn = async (meetingId: string, userId: string) =>
     (
       await db
         .select({ role: schema.meetingOfficer.role })
@@ -129,11 +150,16 @@ async function route(req: Request, env: Env): Promise<Response> {
         .where(
           and(
             eq(schema.meetingOfficer.meetingId, meetingId),
-            eq(schema.meetingOfficer.email, email),
+            eq(schema.meetingOfficer.userId, userId),
           ),
         )
         .limit(1)
     )[0]?.role ?? null;
+  const linkGone = () =>
+    new HttpError(
+      404,
+      "This link was already used, has expired, or isn't complete. Ask for a new one.",
+    );
 
   if (path === "/") return Response.redirect(`${url.origin}/meetings`, 302);
 
@@ -142,9 +168,90 @@ async function route(req: Request, env: Env): Promise<Response> {
   if (path === "/api/cloud/me" && req.method === "GET") {
     const s = await getSession();
     const me: CloudAccount | null = s
-      ? { id: s.user.id, email: s.user.email, name: s.user.name }
+      ? { id: s.user.id, name: s.user.name }
       : null;
     return json(me);
+  }
+
+  // A link that adds a passkey to your own account, for another device.
+  if (path === "/api/cloud/me/device-link" && req.method === "POST") {
+    const me = await account();
+    const link = await issueLink(
+      db,
+      {
+        kind: "device",
+        userId: me.userId,
+        createdBy: me.userId,
+        ttlMs: DEVICE_TTL_MS,
+      },
+      origin,
+    );
+    return json({
+      url: link.url,
+      expiresAt: link.expiresAt,
+    } satisfies CloudLink);
+  }
+
+  // What a registration link is for, before the person makes a passkey.
+  if (path === "/api/cloud/links/info" && req.method === "POST") {
+    const { token } = await body(req, LinkSchema);
+    const link = await openLink(db, token);
+    if (!link) throw linkGone();
+    const meeting = link.meetingId
+      ? (
+          await db
+            .select({ title: schema.meeting.title })
+            .from(schema.meeting)
+            .where(eq(schema.meeting.id, link.meetingId))
+            .limit(1)
+        )[0]
+      : undefined;
+    const name =
+      link.kind === "device"
+        ? ((
+            await db
+              .select({ name: schema.user.name })
+              .from(schema.user)
+              .where(eq(schema.user.id, link.userId))
+              .limit(1)
+          )[0]?.name ?? null)
+        : link.name;
+    return json({
+      kind: link.kind,
+      name,
+      meeting:
+        meeting && link.role ? { title: meeting.title, role: link.role } : null,
+      expiresAt: link.expiresAt.getTime(),
+    } satisfies CloudLinkInfo);
+  }
+
+  // Starts a passkey from a registration link. better-auth takes the link as a GET
+  // query parameter; asking for it here, by POST, keeps the token out of request logs.
+  if (path === "/api/cloud/links/passkey-options" && req.method === "POST") {
+    const context = await body(req, RegistrationSchema);
+    const inner = new URL(
+      "/api/auth/passkey/generate-register-options",
+      origin,
+    );
+    inner.searchParams.set("context", JSON.stringify(context));
+    return auth.handler(new Request(inner, { headers: req.headers }));
+  }
+
+  // An invite accepted by the account signed in here, with no new passkey.
+  if (path === "/api/cloud/links/accept" && req.method === "POST") {
+    const me = await account();
+    const { token } = await body(req, LinkSchema);
+    const open = await openLink(db, token);
+    if (!open) throw linkGone();
+    if (open.kind !== "invite")
+      throw new HttpError(
+        409,
+        "This link adds a passkey to an account. Open it on a device that isn't signed in.",
+      );
+    const link = await useLink(db, token, me.userId);
+    if (!link) throw linkGone();
+    await applyGrant(db, link, me.userId);
+    return json({ meetingId: link.meetingId });
   }
 
   if (path === "/api/cloud/meetings" && req.method === "GET") {
@@ -161,7 +268,7 @@ async function route(req: Request, env: Env): Promise<Response> {
         schema.meeting,
         eq(schema.meeting.id, schema.meetingOfficer.meetingId),
       )
-      .where(eq(schema.meetingOfficer.email, me.email))
+      .where(eq(schema.meetingOfficer.userId, me.userId))
       .orderBy(desc(schema.meeting.createdAt));
     return json(
       rows.map((r): CloudMeeting => ({
@@ -186,7 +293,7 @@ async function route(req: Request, env: Env): Promise<Response> {
       }),
       db.insert(schema.meetingOfficer).values({
         meetingId: id,
-        email: me.email,
+        userId: me.userId,
         role: "chair",
         addedBy: me.userId,
       }),
@@ -194,59 +301,128 @@ async function route(req: Request, env: Env): Promise<Response> {
     return json({ id } satisfies { id: string }, 201);
   }
 
-  const officers = path.match(/^\/api\/cloud\/meetings\/([^/]+)\/officers$/);
-  if (officers) {
-    const meetingId = decodeURIComponent(officers[1]!);
+  const managed = path.match(
+    /^\/api\/cloud\/meetings\/([^/]+)\/(officers|invites)$/,
+  );
+  if (managed) {
+    const meetingId = decodeURIComponent(managed[1]!);
     const me = await account();
-    if ((await roleIn(meetingId, me.email)) !== "chair")
+    if ((await roleIn(meetingId, me.userId)) !== "chair")
       throw new HttpError(403, "Only the meeting's chairs manage officers.");
-    const list = async () =>
-      json(
-        (await db
-          .select({
-            email: schema.meetingOfficer.email,
-            role: schema.meetingOfficer.role,
-          })
-          .from(schema.meetingOfficer)
-          .where(eq(schema.meetingOfficer.meetingId, meetingId))
-          .orderBy(schema.meetingOfficer.email)) satisfies CloudOfficer[],
-      );
-    if (req.method === "GET") return list();
-    if (req.method === "POST") {
-      const { email, role } = await body(req, OfficerSchema);
-      if (email === me.email)
-        throw new HttpError(409, "Ask another chair to change your role.");
-      await db
-        .insert(schema.meetingOfficer)
-        .values({ meetingId, email, role, addedBy: me.userId })
-        .onConflictDoUpdate({
-          target: [
-            schema.meetingOfficer.meetingId,
-            schema.meetingOfficer.email,
-          ],
-          set: { role },
-        });
-      // A changed role takes effect when they next open the console.
-      await stub(env, meetingId).revokeOfficer(email);
-      return list();
-    }
-    if (req.method === "DELETE") {
-      const { email } = await body(req, RemoveOfficerSchema);
-      if (email === me.email)
-        throw new HttpError(
-          409,
-          "Add another chair, then ask them to remove you.",
-        );
-      await db
-        .delete(schema.meetingOfficer)
+    const list = async () => {
+      const officers = await db
+        .select({
+          userId: schema.meetingOfficer.userId,
+          name: schema.user.name,
+          role: schema.meetingOfficer.role,
+        })
+        .from(schema.meetingOfficer)
+        .innerJoin(
+          schema.user,
+          eq(schema.user.id, schema.meetingOfficer.userId),
+        )
+        .where(eq(schema.meetingOfficer.meetingId, meetingId))
+        .orderBy(schema.user.name);
+      const invites = await db
+        .select({
+          id: schema.registrationLink.id,
+          name: schema.registrationLink.name,
+          role: schema.registrationLink.role,
+          expiresAt: schema.registrationLink.expiresAt,
+        })
+        .from(schema.registrationLink)
         .where(
           and(
-            eq(schema.meetingOfficer.meetingId, meetingId),
-            eq(schema.meetingOfficer.email, email),
+            eq(schema.registrationLink.meetingId, meetingId),
+            isNull(schema.registrationLink.usedAt),
+            gt(schema.registrationLink.expiresAt, new Date()),
           ),
+        )
+        .orderBy(desc(schema.registrationLink.createdAt));
+      return {
+        officers,
+        invites: invites.map((i): CloudInvite => ({
+          id: i.id,
+          name: i.name,
+          role: i.role ?? "facilitator",
+          expiresAt: i.expiresAt.getTime(),
+        })),
+      } satisfies CloudOfficers;
+    };
+
+    if (managed[2] === "invites") {
+      if (req.method === "POST") {
+        const invite = await body(req, InviteSchema);
+        const link = await issueLink(
+          db,
+          {
+            kind: "invite",
+            name: invite.name || null,
+            meetingId,
+            role: invite.role,
+            createdBy: me.userId,
+            ttlMs: INVITE_TTL_MS,
+          },
+          origin,
         );
-      await stub(env, meetingId).revokeOfficer(email);
-      return list();
+        return json({
+          url: link.url,
+          expiresAt: link.expiresAt,
+        } satisfies CloudLink);
+      }
+      if (req.method === "DELETE") {
+        const { id } = await body(req, CancelInviteSchema);
+        await db
+          .delete(schema.registrationLink)
+          .where(
+            and(
+              eq(schema.registrationLink.id, id),
+              eq(schema.registrationLink.meetingId, meetingId),
+              isNull(schema.registrationLink.usedAt),
+            ),
+          );
+        return json(await list());
+      }
+    } else {
+      if (req.method === "GET") return json(await list());
+      if (req.method === "POST") {
+        const { userId, role } = await body(req, OfficerSchema);
+        if (userId === me.userId)
+          throw new HttpError(409, "Ask another chair to change your role.");
+        const changed = await db
+          .update(schema.meetingOfficer)
+          .set({ role })
+          .where(
+            and(
+              eq(schema.meetingOfficer.meetingId, meetingId),
+              eq(schema.meetingOfficer.userId, userId),
+            ),
+          )
+          .returning();
+        if (changed.length === 0)
+          throw new HttpError(404, "They aren't an officer of this meeting.");
+        // A changed role takes effect when they next open the console.
+        await stub(env, meetingId).revokeOfficer(userId);
+        return json(await list());
+      }
+      if (req.method === "DELETE") {
+        const { userId } = await body(req, RemoveOfficerSchema);
+        if (userId === me.userId)
+          throw new HttpError(
+            409,
+            "Add another chair, then ask them to remove you.",
+          );
+        await db
+          .delete(schema.meetingOfficer)
+          .where(
+            and(
+              eq(schema.meetingOfficer.meetingId, meetingId),
+              eq(schema.meetingOfficer.userId, userId),
+            ),
+          );
+        await stub(env, meetingId).revokeOfficer(userId);
+        return json(await list());
+      }
     }
   }
 
@@ -268,15 +444,34 @@ async function route(req: Request, env: Env): Promise<Response> {
     if (rest === "/ws") return meeting.fetch(req);
 
     if (rest === "/api/join" && req.method === "POST") {
-      const me = await account();
-      const result = await meeting.join(me, await body(req, JoinSchema));
+      const result = await meeting.join(await body(req, JoinSchema));
       if (!result.ok) throw new HttpError(result.status, result.error);
       return json(result.value);
     }
 
+    if (rest === "/api/checkin" && req.method === "POST") {
+      const { code } = await body(req, CheckinSchema);
+      const result = await meeting.checkin(code);
+      if (!result.ok) throw new HttpError(result.status, result.error);
+      return json(result.value);
+    }
+
+    if (rest === "/api/checkin-links" && req.method === "POST") {
+      const token = req.headers
+        .get("authorization")
+        ?.replace(/^Bearer\s+/i, "");
+      if (!token) throw new HttpError(401, "Pair this device first.");
+      const result = await meeting.issueCheckin(
+        token,
+        await body(req, CheckinLinkSchema),
+      );
+      if (!result.ok) throw new HttpError(result.status, result.error);
+      return json(result.value satisfies CheckinLinkResponse);
+    }
+
     if (rest === "/api/pair" && req.method === "POST") {
       const me = await account();
-      const role: OfficerRole | null = await roleIn(meetingId, me.email);
+      const role: OfficerRole | null = await roleIn(meetingId, me.userId);
       if (!role)
         throw new HttpError(
           403,

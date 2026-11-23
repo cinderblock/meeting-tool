@@ -110,7 +110,7 @@ export function Chair() {
           <TimersPanel view={view} conn={conn} run={run} />
           <SlidesPanel view={view} run={run} token={token} />
           <DisplayPanel view={view} run={run} />
-          <ParticipantsPanel view={view} run={run} />
+          <ParticipantsPanel view={view} run={run} token={token} />
           <VoteHistory view={view} run={run} />
           {isChair && <SettingsPanel view={view} run={run} />}
           {isChair && (

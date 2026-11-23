@@ -44,6 +44,29 @@ export interface JoinResponse {
   participantId: Id;
 }
 
+/**
+ * The check-in desk: an officer issues one participant their own join link. It works
+ * once, on the device that opens it; issuing another for the same person cancels the
+ * old link and signs out the devices it let in.
+ */
+export type CheckinLinkRequest =
+  | { participantId: Id }
+  /** Someone new at the desk: adds them, then issues their link. */
+  | { name: string; pronouns?: string; location: Location };
+/** How long a check-in link works if nobody opens it. */
+export const CHECKIN_TTL_MS = 24 * 60 * 60_000;
+
+export interface CheckinLinkResponse {
+  participantId: Id;
+  /** The join page with the code in its fragment, so it never reaches server logs. */
+  url: string;
+  expiresAt: Millis;
+}
+/** Opening a check-in link: the code from the fragment, for a member token. */
+export interface CheckinRequest {
+  code: string;
+}
+
 export interface PairRequest {
   code: string;
   deviceName: string;
@@ -164,7 +187,6 @@ export type ApiError = { error: string };
  */
 export interface CloudAccount {
   id: Id;
-  email: string;
   name: string;
 }
 
@@ -177,8 +199,42 @@ export interface CloudMeeting {
 }
 
 export interface CloudOfficer {
-  email: string;
+  userId: Id;
+  name: string;
   role: OfficerRole;
+}
+
+/** An officer invite not yet used: a registration link that grants a role. */
+export interface CloudInvite {
+  id: Id;
+  name: string | null;
+  role: OfficerRole;
+  expiresAt: Millis;
+}
+
+/** The officers page: who runs the meeting, and invites still open. */
+export interface CloudOfficers {
+  officers: CloudOfficer[];
+  invites: CloudInvite[];
+}
+
+/** A new registration link, shown once: only its hash is stored. */
+export interface CloudLink {
+  url: string;
+  expiresAt: Millis;
+}
+
+/**
+ * What a registration link is for, shown before the person makes a passkey.
+ * `invite` creates an account (or is accepted by the signed-in one) and may make it
+ * an officer of a meeting; `device` adds a passkey to an existing account.
+ */
+export interface CloudLinkInfo {
+  kind: "invite" | "device";
+  /** The name the issuer gave, or the account's name for `device`. */
+  name: string | null;
+  meeting: { title: string; role: OfficerRole } | null;
+  expiresAt: Millis;
 }
 
 /** Token header used by every authenticated HTTP call. */

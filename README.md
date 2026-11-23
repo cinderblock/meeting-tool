@@ -31,7 +31,10 @@ password vault. Then, on the same computer:
 3. Open `http://localhost:7790/display` on the big screen, or screen-share it to
    Zoom.
 4. Members scan the QR code on the display, or go to `/join`. Officers credential
-   voting members under **Participants** on the console.
+   voting members under **Participants** on the console. For an in-person check-in
+   desk, an officer types each arrival's name there and shows them their own
+   single-use link as a QR code; set **How members get in** to _Only check-in links_
+   to turn the open join page off.
 5. Optionally paste a Slack incoming-webhook URL on the host console; vote results
    (question and totals, never names) are posted when a vote closes.
 
@@ -83,7 +86,7 @@ How it works, and what came from where (the slideshow engine is Collabora Online
 ### On Cloudflare instead
 
 `apps/cloud` hosts the same meetings on Cloudflare (a Worker, a Durable Object per
-meeting, D1 accounts with magic-link sign-in) with the same web app, for meetings
+meeting, D1 accounts with passkey sign-in) with the same web app, for meetings
 without an officer's computer in the room. Developed locally only so far; see
 [`apps/cloud/README.md`](apps/cloud/README.md).
 
@@ -197,8 +200,13 @@ apps/web        React + Vite: display, member, chair and host pages
 - **HTTPS only for phones.** Join and pairing links are always HTTPS; plain HTTP from
   another device is redirected. The server listens on loopback by default.
 - **Member sessions are not voting credentials.** Anyone with the link can join the
-  stack; an officer credentials who may vote, and how: in the app or by hand, in
-  which room. A vote freezes that list when it opens, so nobody is counted twice.
+  stack, unless the meeting takes only check-in links; an officer credentials who
+  may vote, and how: in the app or by hand, in which room. A vote freezes that list
+  when it opens, so nobody is counted twice.
+- **Check-in links are one person, one device.** Each works once, carries its code
+  in the URL fragment (never sent to the server's logs), and expires in a day.
+  Issuing a new one for the same person cancels the old link and signs out the
+  phone it let in.
 - **Hand counts are appended, never edited.** Tellers enter a count per room; a
   recount supersedes the room's current count and says why. After a vote closes,
   only the chair can correct it, and the result as announced stays on record beside

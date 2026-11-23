@@ -196,6 +196,32 @@ textarea:focus-visible {
   border-color: var(--accent);
 }
 
+/* A button that reads as a link, inside a sentence. */
+.btn-link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+}
+
+/* A link shown once for someone else to open: its QR code, the URL to copy. */
+.handout {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+.handout .qr {
+  width: min(16rem, 100%);
+}
+.handout code {
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+
 input,
 select,
 textarea {
@@ -466,6 +492,11 @@ label.inline input {
   gap: 0.6rem;
   padding: 0.55rem 0;
   border-bottom: 1px solid var(--border);
+}
+
+/* A participant's buttons go under their name when the row is too narrow for both. */
+.list > li.participant {
+  flex-wrap: wrap;
 }
 
 .list > li:last-child {

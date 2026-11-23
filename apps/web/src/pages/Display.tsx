@@ -534,17 +534,27 @@ function BottomBar({
           </span>
         </div>
       )}
-      {view.display.showJoinCode && joinUrl && (
+      {view.display.showJoinCode && view.meeting.config.joining === "links" && (
         <div className="d-join">
           <div className="d-join-text">
             <div className="muted">Join the stack</div>
-            <div className="d-join-url">
-              {joinUrl.replace(/^https?:\/\//, "")}
-            </div>
+            <div>Get your link at the check-in desk</div>
           </div>
-          <Qr value={joinUrl} label={`QR code for ${joinUrl}`} />
         </div>
       )}
+      {view.display.showJoinCode &&
+        view.meeting.config.joining === "open" &&
+        joinUrl && (
+          <div className="d-join">
+            <div className="d-join-text">
+              <div className="muted">Join the stack</div>
+              <div className="d-join-url">
+                {joinUrl.replace(/^https?:\/\//, "")}
+              </div>
+            </div>
+            <Qr value={joinUrl} label={`QR code for ${joinUrl}`} />
+          </div>
+        )}
     </footer>
   );
 }

@@ -21,19 +21,18 @@
   // Nothing here needs them.
   "preview_urls": false,
 
-  // ── LOCAL DEVELOPMENT ONLY ────────────────────────────────────────────────
+  // ── LOCAL DEVELOPMENT ───────────────────────────────────────────────────────
   //
-  // No `account_id` and a placeholder `database_id`, so a bare `wrangler deploy` can't
-  // push to whichever account happens to be signed in. A deploy target gets its own
-  // `env` block once the user approves one; none exists yet.
+  // The top level has no `account_id` and a placeholder `database_id`, so a bare
+  // `wrangler deploy` can't push to whichever account happens to be signed in. Each
+  // deployment is an `env` below, deployed with `--env <name>`.
 
   "dev": { "port": 7793, "ip": "localhost" },
 
   "vars": {
-    // Must match the dev server's address for sign-in links and the origin checks.
+    // The site's address: registration links, origin checks, and the passkeys' relying
+    // party (its hostname), so a passkey made here works only here.
     "BETTER_AUTH_URL": "http://localhost:7793",
-    // `.dev.vars` turns this on locally: sign-in links go to the console, not email.
-    "DEV_PRINT_MAGIC_LINKS": "false",
   },
 
   // Signs better-auth sessions. Locally from `.dev.vars`; a deployment gets its own.
@@ -48,8 +47,7 @@
     },
   ],
 
-  // Slide decks' files (compiled in the uploading browser). Local only, like the rest:
-  // a deployment needs the bucket created on the account, which is the user's call.
+  // Slide decks' files (compiled in the uploading browser).
   "r2_buckets": [{ "binding": "DECKS", "bucket_name": "meeting-decks" }],
 
   "durable_objects": {
@@ -57,4 +55,32 @@
   },
 
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MeetingDO"] }],
+
+  "env": {
+    // The SVDSA Test Account, on its workers.dev hostname (user, 2026-11-22). Bindings
+    // and vars aren't inherited by an env, so they're all repeated here.
+    "svdsa-test": {
+      "name": "meeting",
+      "account_id": "4ce5029d216dd48d4516b29665d12e5a",
+      "workers_dev": true,
+      "vars": {
+        "BETTER_AUTH_URL": "https://meeting.cameron-test-svdsa.workers.dev",
+      },
+      "secrets": { "required": ["BETTER_AUTH_SECRET"] },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "meeting-cloud",
+          // Set from `wrangler d1 create meeting-cloud` on that account.
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "migrations",
+        },
+      ],
+      "r2_buckets": [{ "binding": "DECKS", "bucket_name": "meeting-decks" }],
+      "durable_objects": {
+        "bindings": [{ "name": "MEETING", "class_name": "MeetingDO" }],
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MeetingDO"] }],
+    },
+  },
 }

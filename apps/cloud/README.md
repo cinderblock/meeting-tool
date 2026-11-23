@@ -12,13 +12,19 @@ are the user's call (see the plan). It's developed and tested locally only.
 
 - **Many meetings.** Each meeting's pages, API and socket live under `/m/<id>/`
   (`/m/<id>/chair`, `/m/<id>/api/join`, `/m/<id>/ws`). `/meetings` lists yours.
-- **Accounts instead of pairing.** People sign in by emailed magic link
-  (better-auth). An officer's account opens the console (`/m/<id>/api/pair` hands the
-  device a token, as pairing does on the server); a chair adds officers by email.
-  Members need an account to join, so one person stays one participant on every
-  device. The display needs no sign-in.
+- **Officer accounts instead of pairing.** Accounts have passkeys and nothing else:
+  no passwords, no email (better-auth with `@better-auth/passkey`). The only way to
+  get one is a registration link (`/register#<token>`, single use): a chair's officer
+  invite, a link you make yourself to add a passkey on another device, or the
+  operator's `bun run invite`, which is how the first chair gets in and how someone
+  locked out gets a new passkey. An officer's account opens the console
+  (`/m/<id>/api/pair` hands the device a token, as pairing does on the server).
+- **Members don't need accounts.** They join as on the server: by name on the join
+  page while the meeting allows it, or with a check-in link an officer issues them
+  (see the main README). The display needs no sign-in.
 - **The record lives in the Durable Object's SQLite**, the same tables as the
-  server's meeting file. D1 holds only accounts, the meeting index and officer lists.
+  server's meeting file. D1 holds only accounts, registration links, the meeting
+  index and officer lists.
 - **No host console**, so no tunnel, Slack or layout reports here yet.
 
 ## Development
@@ -29,12 +35,14 @@ cp .dev.vars.example .dev.vars     # then fill in BETTER_AUTH_SECRET
 bun run dev                        # builds the web app, migrates local D1, http://localhost:7793
 ```
 
-Sign-in links are printed to the dev server's console (`DEV_PRINT_MAGIC_LINKS=true`
-in `.dev.vars`); there's no email sender yet.
+Then make yourself an account: `bun run invite -- --name "Your Name"` prints a
+registration link; open it and make a passkey (on `localhost`, browsers allow
+passkeys over plain HTTP).
 
 | Command               | What                                                                    |
 | --------------------- | ----------------------------------------------------------------------- |
-| `bun run smoke`       | Starts its own dev server and runs a whole meeting over WebSockets      |
+| `bun run smoke`       | Own dev server and state; passkeys in headless Chrome; a whole meeting  |
+| `bun run invite`      | A registration link: `--name` (new account) or `--device <user id>`     |
 | `bun run typecheck`   | Worker types, `tsc`                                                     |
 | `bun run auth:schema` | Regenerates better-auth's Drizzle tables and a migration after a change |
 | `bun run db:generate` | A migration after changing `src/db/schema.ts`                           |

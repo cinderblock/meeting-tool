@@ -170,9 +170,15 @@ export interface MeetingConfig {
   voterEligibility: VoterEligibility;
   /** Rooms counted separately by hand. The first is where people land by default. */
   rooms: string[];
+  /**
+   * How members get in: `open`, anyone with the join page, giving a name; `links`,
+   * only with a check-in link an officer issued them, one per person.
+   */
+  joining: Joining;
 }
 
 export type VoterEligibility = "credentialed" | "anyone";
+export type Joining = "open" | "links";
 
 export const DEFAULT_CONFIG: MeetingConfig = {
   speakerLimitMs: 2 * 60_000,
@@ -181,6 +187,7 @@ export const DEFAULT_CONFIG: MeetingConfig = {
   elmoThreshold: null,
   voterEligibility: "credentialed",
   rooms: ["Main room"],
+  joining: "open",
 };
 
 export interface Timer {

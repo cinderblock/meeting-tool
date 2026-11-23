@@ -34,9 +34,8 @@ export const meeting = sqliteTable(
 );
 
 /**
- * Who runs a meeting: the account emails that may open its officer console,
- * and as what. Keyed by email so a chair can add someone before they've ever
- * signed in. The meeting's creator is its first chair.
+ * Who runs a meeting: the accounts that may open its officer console, and as
+ * what. The meeting's creator is its first chair; others arrive by invite.
  */
 export const meetingOfficer = sqliteTable(
   "meeting_officer",
@@ -44,7 +43,9 @@ export const meetingOfficer = sqliteTable(
     meetingId: text("meeting_id")
       .notNull()
       .references(() => meeting.id),
-    email: text("email").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id),
     role: text("role", { enum: ["chair", "facilitator"] }).notNull(),
     addedBy: text("added_by")
       .notNull()
@@ -52,7 +53,42 @@ export const meetingOfficer = sqliteTable(
     createdAt: createdAt(),
   },
   (table) => [
-    primaryKey({ columns: [table.meetingId, table.email] }),
-    index("meeting_officer_email_idx").on(table.email),
+    primaryKey({ columns: [table.meetingId, table.userId] }),
+    index("meeting_officer_user_idx").on(table.userId),
   ],
+);
+
+/**
+ * Registration links: the only way to get an account, since there are no
+ * passwords and no email. Only the token's SHA-256 is stored; the link is
+ * shown once to whoever issued it.
+ *
+ * - `invite`: makes a new account (`userId` is the id it will have) on a
+ *   passkey, or is accepted by an account already signed in. With `meetingId`
+ *   and `role`, it makes that account an officer of the meeting.
+ * - `device`: adds a passkey to the existing account `userId`, for a new
+ *   device or someone locked out.
+ *
+ * A link works once: `usedAt` is set in the same statement that checks it.
+ */
+export const registrationLink = sqliteTable(
+  "registration_link",
+  {
+    id: text("id").primaryKey(),
+    tokenHash: text("token_hash").notNull().unique(),
+    kind: text("kind", { enum: ["invite", "device"] }).notNull(),
+    // Not a reference: an invite's account doesn't exist until it's used.
+    userId: text("user_id").notNull(),
+    name: text("name"),
+    meetingId: text("meeting_id").references(() => meeting.id),
+    role: text("role", { enum: ["chair", "facilitator"] }),
+    // Null when the operator's command (`bun run invite`) made it.
+    createdBy: text("created_by").references(() => user.id),
+    createdAt: createdAt(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    usedAt: integer("used_at", { mode: "timestamp_ms" }),
+    // Not a reference: an invite is used up just before its account is made.
+    usedBy: text("used_by"),
+  },
+  (table) => [index("registration_link_meeting_idx").on(table.meetingId)],
 );

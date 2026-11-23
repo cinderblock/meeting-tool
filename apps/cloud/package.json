@@ -9,9 +9,11 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "wrangler d1 migrations apply meeting-cloud --local",
     "auth:schema": "auth generate --config src/auth.cli.ts --output src/db/auth-schema.ts --yes && drizzle-kit generate",
-    "smoke": "bun scripts/smoke.ts"
+    "smoke": "bun scripts/smoke.ts",
+    "invite": "bun scripts/invite.ts"
   },
   "dependencies": {
+    "@better-auth/passkey": "^1.7.27",
     "@meeting/core": "workspace:*",
     "@meeting/slideshow": "workspace:*",
     "better-auth": "^1.7.27",

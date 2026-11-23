@@ -1,5 +1,10 @@
 import { Database } from "bun:sqlite";
-import type { Id, Millis, OfficerRole } from "@meeting/core";
+import {
+  CHECKIN_TTL_MS,
+  type Id,
+  type Millis,
+  type OfficerRole,
+} from "@meeting/core";
 import {
   hashSecret,
   newId,
@@ -52,6 +57,17 @@ const MIGRATIONS: string[] = [
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+  `,
+  `
+  CREATE TABLE checkin_link (
+    code_hash TEXT PRIMARY KEY,
+    meeting_id TEXT NOT NULL,
+    participant_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER
+  );
+  CREATE INDEX checkin_link_participant ON checkin_link (meeting_id, participant_id);
   `,
 ];
 
@@ -290,6 +306,56 @@ export class HostDb {
         "UPDATE member_session SET revoked_at = ? WHERE meeting_id = ? AND participant_id = ? AND revoked_at IS NULL",
       )
       .run(now, meetingId, participantId);
+  }
+
+  // ----------------------------------------------------------- check-in links
+
+  /**
+   * A single-use check-in link's code for one participant. Replaces any link
+   * they had; the caller signs out the devices the old one let in.
+   */
+  createCheckinLink(
+    meetingId: Id,
+    participantId: Id,
+    now: Millis,
+  ): { code: string; expiresAt: Millis } {
+    const code = newToken();
+    const expiresAt = now + CHECKIN_TTL_MS;
+    this.db.transaction(() => {
+      this.deleteCheckinLinks(meetingId, participantId);
+      this.db
+        .query(
+          "INSERT INTO checkin_link (code_hash, meeting_id, participant_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run(hashSecret(code), meetingId, participantId, now, expiresAt);
+    })();
+    return { code, expiresAt };
+  }
+
+  /** Uses a check-in link up, if it's unused and unexpired. */
+  redeemCheckinLink(
+    code: string,
+    now: Millis,
+  ): { meetingId: Id; participantId: Id } | null {
+    const row = this.db
+      .query<
+        { meeting_id: string; participant_id: string },
+        [number, string, number]
+      >(
+        "UPDATE checkin_link SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING meeting_id, participant_id",
+      )
+      .get(now, hashSecret(code), now);
+    return row
+      ? { meetingId: row.meeting_id, participantId: row.participant_id }
+      : null;
+  }
+
+  deleteCheckinLinks(meetingId: Id, participantId: Id) {
+    this.db
+      .query(
+        "DELETE FROM checkin_link WHERE meeting_id = ? AND participant_id = ?",
+      )
+      .run(meetingId, participantId);
   }
 
   // ---------------------------------------------------------------- meetings

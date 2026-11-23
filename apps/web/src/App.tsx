@@ -5,6 +5,7 @@ import { Join } from "./pages/Join.tsx";
 import { Meetings } from "./pages/Meetings.tsx";
 import { Pair } from "./pages/Pair.tsx";
 import { Recover } from "./pages/Recover.tsx";
+import { Register } from "./pages/Register.tsx";
 import { at, CLOUD, PAGE } from "./lib/base.ts";
 
 /**
@@ -24,6 +25,7 @@ const ROUTES: Record<string, () => React.ReactNode> = {
 /** The Cloudflare host's own pages, outside any one meeting. */
 const CLOUD_ROUTES: Record<string, () => React.ReactNode> = {
   "/meetings": () => <Meetings />,
+  "/register": () => <Register />,
 };
 
 export function App() {

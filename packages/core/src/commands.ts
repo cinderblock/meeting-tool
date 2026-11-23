@@ -80,6 +80,7 @@ export const CommandSchema = v.variant("type", [
         v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1))),
       ),
       voterEligibility: v.optional(v.picklist(["credentialed", "anyone"])),
+      joining: v.optional(v.picklist(["open", "links"])),
       rooms: v.optional(
         v.pipe(
           v.array(room),

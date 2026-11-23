@@ -1,7 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  CHECKIN_TTL_MS,
   MeetingEngine,
   type Actor,
+  type CheckinLinkRequest,
+  type CheckinLinkResponse,
   type ClientMessage,
   type DeckSlideInfo,
   type JoinRequest,
@@ -19,7 +22,6 @@ import { hashSecret, newId, newToken } from "./tokens.ts";
 /** A signed-in account, as the Worker checked it. Never taken from a client. */
 export interface Account {
   userId: string;
-  email: string;
   name: string;
 }
 
@@ -30,8 +32,8 @@ export type Outcome<T> =
 /** What each socket carries through hibernation. */
 interface Attachment {
   viewer: Viewer | null;
-  /** The officer's account email, so removing an officer can find their sockets. */
-  email: string | null;
+  /** The officer's account, so removing an officer can find their sockets. */
+  userId: string | null;
 }
 
 /**
@@ -40,10 +42,10 @@ interface Attachment {
  * it is the meeting's single writer, as the server's Hub is.
  *
  * Identity works as on the server, by device tokens sent in the socket's first
- * message, so the web app needs no second protocol. What differs is how a
- * device earns one: an officer token needs an account the meeting lists as an
- * officer (instead of the host's pairing QR), and joining needs an account, so
- * one person stays one participant across devices.
+ * message, so the web app needs no second protocol. What differs is how an
+ * officer's device earns one: an account the meeting lists as an officer,
+ * instead of the host's pairing QR. Members join as on the server: by name
+ * when the meeting is open, or with a check-in link an officer issued them.
  *
  * Sockets use the hibernation API, so an idle meeting costs nothing; after
  * waking, the constructor rebuilds the state from SQLite.
@@ -59,7 +61,6 @@ export class MeetingDO extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS officer_token (
         hash TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
-        email TEXT NOT NULL,
         name TEXT NOT NULL,
         role TEXT NOT NULL,
         created_at INTEGER NOT NULL
@@ -69,9 +70,12 @@ export class MeetingDO extends DurableObject<Env> {
         participant_id TEXT NOT NULL,
         created_at INTEGER NOT NULL
       );
-      CREATE TABLE IF NOT EXISTS account_participant (
-        user_id TEXT PRIMARY KEY,
-        participant_id TEXT NOT NULL
+      CREATE TABLE IF NOT EXISTS checkin_link (
+        hash TEXT PRIMARY KEY,
+        participant_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used_at INTEGER
       );
     `);
     const started =
@@ -103,10 +107,9 @@ export class MeetingDO extends DurableObject<Env> {
     this.ensureCreated();
     const token = newToken();
     this.ctx.storage.sql.exec(
-      "INSERT INTO officer_token (hash, user_id, email, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO officer_token (hash, user_id, name, role, created_at) VALUES (?, ?, ?, ?, ?)",
       await hashSecret(token),
       account.userId,
-      account.email,
       account.name,
       role,
       Date.now(),
@@ -115,55 +118,85 @@ export class MeetingDO extends DurableObject<Env> {
   }
 
   /** Ends every officer session of an account removed from the officer list. */
-  async revokeOfficer(email: string) {
+  async revokeOfficer(userId: string) {
     this.ctx.storage.sql.exec(
-      "DELETE FROM officer_token WHERE email = ?",
-      email,
+      "DELETE FROM officer_token WHERE user_id = ?",
+      userId,
     );
     for (const ws of this.ctx.getWebSockets()) {
       const a = attachment(ws);
-      if (a.viewer?.kind === "officer" && a.email === email) {
+      if (a.viewer?.kind === "officer" && a.userId === userId) {
         send(ws, {
           t: "revoked",
           reason: "You're no longer an officer of this meeting.",
         });
         ws.serializeAttachment({
           viewer: { kind: "display" },
-          email: null,
+          userId: null,
         } satisfies Attachment);
       }
     }
     this.broadcast();
   }
 
+  /** Joins by name, when the meeting is open to that (`config.joining`). */
+  async join(req: JoinRequest): Promise<Outcome<JoinResponse>> {
+    if (this.meeting.state.config.joining !== "open")
+      return {
+        ok: false,
+        error:
+          "This meeting uses check-in links. Ask at the check-in desk for yours.",
+        status: 403,
+      };
+    const result = this.dispatch(
+      { kind: "system" },
+      {
+        type: "participant.add",
+        name: req.name,
+        pronouns: req.pronouns ?? "",
+        location: req.location,
+      },
+    );
+    if (!result.ok) return { ok: false, error: result.error, status: 409 };
+    const joined = result.events[0];
+    if (joined?.type !== "participant.joined")
+      throw new Error("Join produced no participant.");
+    const participantId = joined.participant.id;
+    return {
+      ok: true,
+      value: { token: await this.newMemberToken(participantId), participantId },
+    };
+  }
+
   /**
-   * Joins an account to the meeting, or gives it another device token if it
-   * already joined: one account is one participant.
+   * The check-in desk: a single-use link for one participant, for an officer's
+   * device token. A new link for the same person cancels their old one and
+   * signs out the devices it let in, so each person has one device at a time.
    */
-  async join(
-    account: Account,
-    req: JoinRequest,
-  ): Promise<Outcome<JoinResponse>> {
-    const meeting = this.meeting;
-    const linked = this.ctx.storage.sql
-      .exec<{ participant_id: string }>(
-        "SELECT participant_id FROM account_participant WHERE user_id = ?",
-        account.userId,
-      )
-      .toArray()[0]?.participant_id;
+  async issueCheckin(
+    token: string,
+    req: CheckinLinkRequest,
+  ): Promise<Outcome<CheckinLinkResponse>> {
+    const { viewer } = await this.authenticate(token);
+    if (viewer.kind !== "officer")
+      return {
+        ok: false,
+        error: "Only officers issue check-in links.",
+        status: 403,
+      };
     let participantId: string;
-    if (linked) {
-      if (meeting.state.participants[linked]?.removedAt !== null) {
-        return {
-          ok: false,
-          error: "An officer removed you from this meeting.",
-          status: 403,
-        };
-      }
-      participantId = linked;
+    if ("participantId" in req) {
+      participantId = req.participantId;
+      if (this.meeting.state.participants[participantId]?.removedAt !== null)
+        return { ok: false, error: "No such participant.", status: 404 };
     } else {
       const result = this.dispatch(
-        { kind: "system" },
+        {
+          kind: "officer",
+          deviceId: viewer.deviceId,
+          name: viewer.name,
+          role: viewer.role,
+        },
         {
           type: "participant.add",
           name: req.name,
@@ -172,16 +205,69 @@ export class MeetingDO extends DurableObject<Env> {
         },
       );
       if (!result.ok) return { ok: false, error: result.error, status: 409 };
-      const joined = result.events[0];
-      if (joined?.type !== "participant.joined")
-        throw new Error("Join produced no participant.");
-      participantId = joined.participant.id;
-      this.ctx.storage.sql.exec(
-        "INSERT INTO account_participant (user_id, participant_id) VALUES (?, ?)",
-        account.userId,
-        participantId,
-      );
+      const added = result.events[0];
+      if (added?.type !== "participant.joined")
+        throw new Error("Adding a participant produced no participant.");
+      participantId = added.participant.id;
     }
+    this.signOutMember(
+      participantId,
+      "The check-in desk gave you a new link. Open that one.",
+    );
+    this.ctx.storage.sql.exec(
+      "DELETE FROM checkin_link WHERE participant_id = ?",
+      participantId,
+    );
+    const code = newToken();
+    const now = Date.now();
+    const expiresAt = now + CHECKIN_TTL_MS;
+    this.ctx.storage.sql.exec(
+      "INSERT INTO checkin_link (hash, participant_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+      await hashSecret(code),
+      participantId,
+      now,
+      expiresAt,
+    );
+    this.broadcast();
+    return {
+      ok: true,
+      value: {
+        participantId,
+        url: `${this.publicInfo().joinUrl}#checkin=${code}`,
+        expiresAt,
+      },
+    };
+  }
+
+  /** Opening a check-in link: uses it up and gives this device the member's token. */
+  async checkin(code: string): Promise<Outcome<JoinResponse>> {
+    const now = Date.now();
+    const used = this.ctx.storage.sql
+      .exec<{ participant_id: string }>(
+        "UPDATE checkin_link SET used_at = ? WHERE hash = ? AND used_at IS NULL AND expires_at > ? RETURNING participant_id",
+        now,
+        await hashSecret(code),
+        now,
+      )
+      .toArray()[0];
+    const participantId = used?.participant_id;
+    if (
+      !participantId ||
+      this.meeting.state.participants[participantId]?.removedAt !== null
+    )
+      return {
+        ok: false,
+        error:
+          "This check-in link was already used or has expired. Ask the check-in desk for a new one.",
+        status: 403,
+      };
+    return {
+      ok: true,
+      value: { token: await this.newMemberToken(participantId), participantId },
+    };
+  }
+
+  private async newMemberToken(participantId: string) {
     const token = newToken();
     this.ctx.storage.sql.exec(
       "INSERT INTO member_token (hash, participant_id, created_at) VALUES (?, ?, ?)",
@@ -189,7 +275,7 @@ export class MeetingDO extends DurableObject<Env> {
       participantId,
       Date.now(),
     );
-    return { ok: true, value: { token, participantId } };
+    return token;
   }
 
   /**
@@ -251,7 +337,7 @@ export class MeetingDO extends DurableObject<Env> {
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment({
       viewer: null,
-      email: null,
+      userId: null,
     } satisfies Attachment);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
@@ -267,8 +353,8 @@ export class MeetingDO extends DurableObject<Env> {
       return;
     }
     if (msg.t === "hello") {
-      const { viewer, email, rejected } = await this.authenticate(msg.token);
-      ws.serializeAttachment({ viewer, email } satisfies Attachment);
+      const { viewer, userId, rejected } = await this.authenticate(msg.token);
+      ws.serializeAttachment({ viewer, userId } satisfies Attachment);
       send(ws, {
         t: "welcome",
         viewer,
@@ -342,19 +428,25 @@ export class MeetingDO extends DurableObject<Env> {
     }
     if (e.type !== "participant.removed") return;
     this.ctx.storage.sql.exec(
-      "DELETE FROM member_token WHERE participant_id = ?",
+      "DELETE FROM checkin_link WHERE participant_id = ?",
       e.id,
+    );
+    this.signOutMember(e.id, "An officer removed you from this meeting.");
+  }
+
+  /** Ends every device session of a participant; their pages show `reason`. */
+  private signOutMember(participantId: string, reason: string) {
+    this.ctx.storage.sql.exec(
+      "DELETE FROM member_token WHERE participant_id = ?",
+      participantId,
     );
     for (const ws of this.ctx.getWebSockets()) {
       const v = attachment(ws).viewer;
-      if (v?.kind === "member" && v.participantId === e.id) {
-        send(ws, {
-          t: "revoked",
-          reason: "An officer removed you from this meeting.",
-        });
+      if (v?.kind === "member" && v.participantId === participantId) {
+        send(ws, { t: "revoked", reason });
         ws.serializeAttachment({
           viewer: { kind: "display" },
-          email: null,
+          userId: null,
         } satisfies Attachment);
       }
     }
@@ -363,20 +455,16 @@ export class MeetingDO extends DurableObject<Env> {
   /** Resolves a device token. Unknown or stale tokens get a read-only view. */
   private async authenticate(
     token: string | null,
-  ): Promise<{ viewer: Viewer; email: string | null; rejected: boolean }> {
+  ): Promise<{ viewer: Viewer; userId: string | null; rejected: boolean }> {
     if (!token)
-      return { viewer: { kind: "display" }, email: null, rejected: false };
+      return { viewer: { kind: "display" }, userId: null, rejected: false };
     const hash = await hashSecret(token);
     const officer = this.ctx.storage.sql
       .exec<{
         user_id: string;
-        email: string;
         name: string;
         role: OfficerRole;
-      }>(
-        "SELECT user_id, email, name, role FROM officer_token WHERE hash = ?",
-        hash,
-      )
+      }>("SELECT user_id, name, role FROM officer_token WHERE hash = ?", hash)
       .toArray()[0];
     if (officer) {
       return {
@@ -386,7 +474,7 @@ export class MeetingDO extends DurableObject<Env> {
           name: officer.name,
           role: officer.role,
         },
-        email: officer.email,
+        userId: officer.user_id,
         rejected: false,
       };
     }
@@ -402,11 +490,11 @@ export class MeetingDO extends DurableObject<Env> {
     ) {
       return {
         viewer: { kind: "member", participantId: member.participant_id },
-        email: null,
+        userId: null,
         rejected: false,
       };
     }
-    return { viewer: { kind: "display" }, email: null, rejected: true };
+    return { viewer: { kind: "display" }, userId: null, rejected: true };
   }
 
   private publicInfo() {

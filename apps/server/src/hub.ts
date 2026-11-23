@@ -125,17 +125,25 @@ export class Hub {
   }
 
   private removeMember(participantId: Id, at: number) {
+    this.host.deleteCheckinLinks(this.state.id, participantId);
+    this.signOutMember(
+      participantId,
+      "An officer removed you from this meeting.",
+      at,
+    );
+  }
+
+  /** Ends every device session of a participant; their pages show `reason`. */
+  signOutMember(participantId: Id, reason: string, at: number) {
     this.host.revokeMemberSessions(this.state.id, participantId, at);
     for (const ws of this.sockets) {
       const v = ws.data.viewer;
       if (v?.kind === "member" && v.participantId === participantId) {
-        this.send(ws, {
-          t: "revoked",
-          reason: "An officer removed you from this meeting.",
-        });
+        this.send(ws, { t: "revoked", reason });
         ws.data.viewer = { kind: "display" };
       }
     }
+    this.scheduleBroadcast();
   }
 
   /** Disconnects a device's sockets after it's unpaired. */

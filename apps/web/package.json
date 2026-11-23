@@ -13,6 +13,7 @@
     "@meeting/core": "workspace:*",
     "@meeting/pptx": "workspace:*",
     "@meeting/slideshow": "workspace:*",
+    "@simplewebauthn/browser": "^13.3.0",
     "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",

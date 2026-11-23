@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import * as v from "valibot";
 import type {
+  CheckinLinkResponse,
   DisplayTarget,
   HostInfo,
   JoinResponse,
@@ -63,6 +64,13 @@ const JoinSchema = v.strictObject({
   name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
   pronouns: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(40))),
   location: v.picklist(["room", "remote"]),
+});
+const CheckinLinkSchema = v.union([
+  v.strictObject({ participantId: v.pipe(v.string(), v.maxLength(64)) }),
+  JoinSchema,
+]);
+const CheckinSchema = v.strictObject({
+  code: v.pipe(v.string(), v.minLength(20), v.maxLength(200)),
 });
 const PairSchema = v.strictObject({
   code: v.pipe(v.string(), v.minLength(10), v.maxLength(100)),
@@ -263,6 +271,11 @@ export function startServer(options: ServerOptions) {
     if (path === "/api/join" && method === "POST") {
       if (!joinLimit.allow(ip))
         return fail("Too many attempts. Wait a minute.", 429);
+      if (hub.state.config.joining !== "open")
+        return fail(
+          "This meeting uses check-in links. Ask at the check-in desk for yours.",
+          403,
+        );
       const req2 = await body(req, JoinSchema);
       const result = hub.dispatch(
         { kind: "system" },
@@ -285,6 +298,82 @@ export function startServer(options: ServerOptions) {
       return json({
         token,
         participantId: joined.participant.id,
+      } satisfies JoinResponse);
+    }
+
+    // The check-in desk: one participant's single-use link. A new one for the same
+    // person cancels the old link and signs out the devices it let in.
+    if (path === "/api/checkin-links" && method === "POST") {
+      const device = officer(req);
+      const joinUrl = publicInfo().joinUrl;
+      if (!joinUrl)
+        return fail(
+          "There's no public address for phones yet. Start the tunnel on the host page first.",
+          409,
+        );
+      const request = await body(req, CheckinLinkSchema);
+      let participantId: string;
+      if ("participantId" in request) {
+        participantId = request.participantId;
+        if (hub.state.participants[participantId]?.removedAt !== null)
+          return fail("No such participant.", 404);
+      } else {
+        const result = hub.dispatch(
+          {
+            kind: "officer",
+            deviceId: device.id,
+            name: device.name,
+            role: device.role,
+          },
+          {
+            type: "participant.add",
+            name: request.name,
+            pronouns: request.pronouns ?? "",
+            location: request.location,
+          },
+        );
+        if (!result.ok) return fail(result.error, 409);
+        const added = result.events[0];
+        if (added?.type !== "participant.joined")
+          return fail("Adding them failed.", 500);
+        participantId = added.participant.id;
+      }
+      const now = Date.now();
+      hub.signOutMember(
+        participantId,
+        "The check-in desk gave you a new link. Open that one.",
+        now,
+      );
+      const link = host.createCheckinLink(hub.state.id, participantId, now);
+      return json({
+        participantId,
+        url: `${joinUrl}#checkin=${link.code}`,
+        expiresAt: link.expiresAt,
+      } satisfies CheckinLinkResponse);
+    }
+
+    if (path === "/api/checkin" && method === "POST") {
+      if (!joinLimit.allow(ip))
+        return fail("Too many attempts. Wait a minute.", 429);
+      const { code } = await body(req, CheckinSchema);
+      const used = host.redeemCheckinLink(code, Date.now());
+      if (
+        !used ||
+        used.meetingId !== hub.state.id ||
+        hub.state.participants[used.participantId]?.removedAt !== null
+      )
+        return fail(
+          "This check-in link was already used or has expired. Ask the check-in desk for a new one.",
+          403,
+        );
+      const token = host.createMemberSession(
+        hub.state.id,
+        used.participantId,
+        Date.now(),
+      );
+      return json({
+        token,
+        participantId: used.participantId,
       } satisfies JoinResponse);
     }
 

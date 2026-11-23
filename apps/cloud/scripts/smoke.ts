@@ -1,19 +1,32 @@
 /**
  * End-to-end smoke test of the Cloudflare host, against the real Worker,
- * Durable Object and D1 running locally in workerd. Starts its own dev server
- * (port 7793 must be free), signs made-up people in by magic link (read from
- * the server's console), and runs a meeting over WebSockets: officers by
- * account, members joining, a counted vote with hand counts, a recount and a
- * correction after close, a secret vote, a reconnect, the record export, and
- * removing an officer and a member.
+ * Durable Object and D1 running locally in workerd, with its own throwaway
+ * state. Starts its own dev server (port 7793 must be free) and a headless
+ * browser whose virtual authenticator makes the passkeys: the operator's
+ * registration link, an officer invite, an invite accepted by an existing
+ * account, a device link, signing out and in. Then runs a meeting over
+ * WebSockets: officers by account, members joining by name and by check-in
+ * link, a counted vote with hand counts, a recount and a correction after
+ * close, a secret vote, a reconnect, the record export, and removing an
+ * officer and a member.
+ *
+ * Needs Chrome, Edge or Chromium.
  *
  *   bun run smoke            (in apps/cloud)
  */
 import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium, type Browser, type BrowserContext } from "playwright-core";
 import { packDeck } from "@meeting/slideshow/bundle";
 import { DECK_FORMAT } from "@meeting/slideshow/format";
 import type {
+  CheckinLinkResponse,
+  CloudAccount,
+  CloudLink,
   CloudMeeting,
+  CloudOfficers,
   Command,
   JoinResponse,
   MeetingExport,
@@ -43,10 +56,12 @@ if (inUse) {
   );
 }
 
-const server = spawn("bun", ["run", "dev"], {
-  cwd: new URL("..", import.meta.url),
-  shell: true,
-});
+// Its own D1, Durable Objects and R2, so it neither needs nor touches `bun run dev`'s.
+const STATE = mkdtempSync(join(tmpdir(), "meeting-cloud-smoke-"));
+const server = spawn(
+  `cd ../.. && bun run build && cd apps/cloud && bunx wrangler d1 migrations apply meeting-cloud --local --persist-to "${STATE}" && bunx wrangler dev --persist-to "${STATE}"`,
+  { cwd: new URL("..", import.meta.url), shell: true },
+);
 let output = "";
 const waiters: { re: RegExp; resolve: (m: RegExpMatchArray) => void }[] = [];
 const onData = (chunk: Buffer) => {
@@ -112,20 +127,89 @@ async function call<T>(
   };
 }
 
-async function signIn(email: string): Promise<string> {
-  const r = await call("/api/auth/sign-in/magic-link", {
-    body: { email, callbackURL: "/meetings" },
-  });
-  if (r.status !== 200) throw new Error(`magic link for ${email}: ${r.status}`);
-  const escaped = email.replace(/[.@]/g, (m) => `\\${m}`);
-  const [, url] = await waitFor(
-    new RegExp(`Sign-in link for ${escaped}:\\s+(\\S+)`),
+// ── Accounts, in a headless browser ───────────────────────────────────────
+
+let browser: Browser | null = null;
+
+async function launchBrowser(): Promise<Browser> {
+  for (const channel of ["chrome", "msedge", "chromium"]) {
+    try {
+      return await chromium.launch({ channel, headless: true });
+    } catch {}
+  }
+  throw new Error("No Chrome, Edge or Chromium found");
+}
+
+/** A browser's session, as a Cookie header for plain HTTP calls. */
+async function cookieOf(context: BrowserContext) {
+  return (await context.cookies(BASE))
+    .map((c) => `${c.name}=${c.value}`)
+    .join("; ");
+}
+
+/** A registration link from the operator's command, against this test's state. */
+function operatorInvite(name: string): string {
+  const run = spawnSync(
+    "bun",
+    ["scripts/invite.ts", "--name", name, "--persist-to", STATE],
+    { cwd: new URL("..", import.meta.url), encoding: "utf8" },
   );
-  const verify = await fetch(url!, { redirect: "manual" });
-  const cookies = verify.headers.getSetCookie().map((c) => c.split(";")[0]);
-  if (!cookies.some((c) => c?.includes("session_token")))
-    throw new Error(`No session cookie for ${email} (${verify.status})`);
-  return cookies.join("; ");
+  const url = run.stdout.match(/https?:\/\/\S+\/register#\S+/)?.[0];
+  if (run.status !== 0 || !url)
+    throw new Error(`bun run invite failed:\n${run.stdout}\n${run.stderr}`);
+  return url;
+}
+
+/**
+ * Opens a registration link in a fresh browser with its own virtual
+ * authenticator, makes the passkey, and returns that session's cookie.
+ * `name` is typed for a new account; null for a device link.
+ */
+async function register(url: string, name: string | null) {
+  const context = await browser!.newContext();
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  await page.goto(url);
+  if (name !== null) await page.getByLabel("Your name").fill(name);
+  await page.getByRole("button", { name: "Create a passkey" }).click();
+  // Signed in and sent on, or an error on the page: whichever comes first.
+  const shown = page.locator(".error, .banner");
+  await Promise.race([
+    page.waitForURL(/\/meetings$/),
+    shown
+      .first()
+      .waitFor()
+      .then(async () => {
+        throw new Error(
+          `Registering ${name}: ${await shown.first().textContent()} ${errors.join(" | ")}`,
+        );
+      }),
+  ]);
+  const cookie = await cookieOf(context);
+  const me = await call<CloudAccount>("/api/cloud/me", { cookie });
+  if (!me.data) throw new Error(`No session after registering ${name}`);
+  return {
+    page,
+    cookie,
+    userId: me.data.id,
+    token: new URL(url).hash.slice(1),
+  };
 }
 
 // ── Meeting client ────────────────────────────────────────────────────────
@@ -215,12 +299,42 @@ class Client {
 try {
   await waitFor(/Ready on http:\/\/localhost:7793/);
   console.log("Dev server up.");
+  browser = await launchBrowser();
 
-  const chairCookie = await signIn("chair@example.org");
-  const facCookie = await signIn("facilitator@example.org");
-  const anaCookie = await signIn("ana@example.org");
-  const benCookie = await signIn("ben@example.org");
-  const caiCookie = await signIn("cai@example.org");
+  // Accounts: the operator's command makes the first chair's link; the chair
+  // invites the rest. Every account is a passkey in a virtual authenticator.
+  const chairPerson = await register(
+    operatorInvite("Chair Person"),
+    "Chair Person",
+  );
+  check(
+    (await call<CloudAccount>("/api/cloud/me", { cookie: chairPerson.cookie }))
+      .data?.name === "Chair Person",
+    "the operator's link makes an account on a passkey",
+  );
+  check(
+    (
+      await call("/api/cloud/links/info", {
+        body: { token: chairPerson.token },
+      })
+    ).status === 404,
+    "a registration link works once",
+  );
+  const dee = await register(operatorInvite("Dee"), "Dee");
+
+  // Signing out and back in with the passkey.
+  await chairPerson.page.getByRole("button", { name: "Sign out" }).click();
+  await chairPerson.page
+    .getByRole("button", { name: "Sign in with a passkey" })
+    .click();
+  await chairPerson.page.getByRole("heading", { name: "Meetings" }).waitFor();
+  const chairCookie = await cookieOf(chairPerson.page.context());
+  check(
+    chairCookie !== chairPerson.cookie &&
+      (await call<CloudAccount>("/api/cloud/me", { cookie: chairCookie })).data
+        ?.id === chairPerson.userId,
+    "signs out, and back in with the passkey",
+  );
 
   // Meetings and officers.
   check(
@@ -247,9 +361,9 @@ try {
     "it's listed as theirs, as chair",
   );
   check(
-    (await call<CloudMeeting[]>("/api/cloud/meetings", { cookie: anaCookie }))
+    (await call<CloudMeeting[]>("/api/cloud/meetings", { cookie: dee.cookie }))
       .data.length === 0,
-    "a member runs no meetings",
+    "another account runs no meetings",
   );
   check(
     (await call(`/m/nope/ws`)).status === 404,
@@ -270,45 +384,114 @@ try {
     "the chair's account opens the console",
   );
   check(
-    (await call(`/m/${id}/api/pair`, { body: {}, cookie: anaCookie }))
+    (await call(`/m/${id}/api/pair`, { body: {}, cookie: dee.cookie }))
       .status === 403,
-    "a member's account can't",
+    "an account that isn't an officer can't",
   );
   check(
     (await call(`/m/${id}/api/pair`, { body: {} })).status === 401,
     "nor can nobody",
   );
-  await call(`/api/cloud/meetings/${id}/officers`, {
-    body: { email: "facilitator@example.org", role: "facilitator" },
+
+  const invite = await call<CloudLink>(`/api/cloud/meetings/${id}/invites`, {
+    body: { name: "Fran", role: "facilitator" },
     cookie: chairCookie,
   });
+  check(invite.status === 200, "the chair makes an officer invite");
+  const officers = await call<CloudOfficers>(
+    `/api/cloud/meetings/${id}/officers`,
+    { cookie: chairCookie },
+  );
+  check(
+    officers.data.invites.some((i) => i.name === "Fran"),
+    "the open invite is listed",
+  );
+  const fran = await register(invite.data.url, "Fran");
   const facPair = await call<PairResponse>(`/m/${id}/api/pair`, {
     body: {},
-    cookie: facCookie,
+    cookie: fran.cookie,
   });
   check(
     facPair.data.role === "facilitator",
-    "an added officer opens the console as facilitator",
+    "the invited officer opens the console as facilitator",
+  );
+  const franId = (
+    await call<CloudAccount>("/api/cloud/me", { cookie: fran.cookie })
+  ).data!.id;
+
+  // An invite accepted by an account that already exists, with no new passkey.
+  const deeInvite = await call<CloudLink>(`/api/cloud/meetings/${id}/invites`, {
+    body: { role: "facilitator" },
+    cookie: chairCookie,
+  });
+  await dee.page.goto(deeInvite.data.url);
+  await dee.page.getByRole("button", { name: "Accept as Dee" }).click();
+  await dee.page.waitForURL(/\/meetings$/);
+  check(
+    (await call(`/m/${id}/api/pair`, { body: {}, cookie: dee.cookie }))
+      .status === 200,
+    "a signed-in account accepts an invite",
+  );
+  await call(`/api/cloud/meetings/${id}/officers`, {
+    method: "DELETE",
+    body: { userId: dee.userId },
+    cookie: chairCookie,
+  });
+
+  // A new device: the chair's link makes a passkey there for the same account.
+  const deviceLink = await call<CloudLink>("/api/cloud/me/device-link", {
+    body: {},
+    cookie: chairCookie,
+  });
+  const chairPhone = await register(deviceLink.data.url, null);
+  check(
+    chairPhone.userId === chairPerson.userId,
+    "a device link adds a passkey to the same account",
   );
 
-  // Members join with their accounts.
-  const join = (cookie: string, name: string) =>
+  // Members: by name while the meeting is open, or with a check-in link.
+  const join = (name: string) =>
     call<JoinResponse>(`/m/${id}/api/join`, {
       body: { name, location: "room" },
-      cookie,
     });
-  const ana = (await join(anaCookie, "Ana")).data;
-  const ben = (await join(benCookie, "Ben")).data;
-  const cai = (await join(caiCookie, "Cai")).data;
-  const anaAgain = (await join(anaCookie, "Ana on her laptop")).data;
-  check(
-    anaAgain.participantId === ana.participantId,
-    "one account is one participant across devices",
+  const ana = (await join("Ana")).data;
+  const ben = (await join("Ben")).data;
+  const caiLink = await call<CheckinLinkResponse>(
+    `/m/${id}/api/checkin-links`,
+    {
+      body: { name: "Cai", location: "room" },
+      token: chairPair.data.token,
+    },
   );
   check(
-    (await call(`/m/${id}/api/join`, { body: { name: "X", location: "room" } }))
-      .status === 401,
-    "joining needs an account",
+    caiLink.status === 200 && caiLink.data.url.includes("#checkin="),
+    "the check-in desk adds Cai and gets their link",
+  );
+  const caiCode = new URLSearchParams(
+    new URL(caiLink.data.url).hash.slice(1),
+  ).get("checkin")!;
+  const caiJoined = await call<JoinResponse>(`/m/${id}/api/checkin`, {
+    body: { code: caiCode },
+  });
+  check(
+    caiJoined.status === 200 &&
+      caiJoined.data.participantId === caiLink.data.participantId,
+    "Cai's phone opens the link and is Cai",
+  );
+  check(
+    (await call(`/m/${id}/api/checkin`, { body: { code: caiCode } })).status ===
+      403,
+    "a check-in link works once",
+  );
+  const cai = caiJoined.data;
+  check(
+    (
+      await call(`/m/${id}/api/checkin-links`, {
+        body: { name: "X", location: "room" },
+        token: ana.token,
+      })
+    ).status === 403,
+    "members can't issue check-in links",
   );
 
   const chair = new Client("chair", id, chairPair.data.token);
@@ -326,6 +509,12 @@ try {
   check(
     display.view?.viewer.kind === "display",
     "no token is a read-only display",
+  );
+
+  await chair.ok({ type: "meeting.configure", config: { joining: "links" } });
+  check(
+    (await join("Eve")).status === 403,
+    "a links-only meeting refuses the open join page",
   );
 
   // Credentials and check-in method.
@@ -560,7 +749,7 @@ try {
   // Removing people.
   await call(`/api/cloud/meetings/${id}/officers`, {
     method: "DELETE",
-    body: { email: "facilitator@example.org" },
+    body: { userId: franId },
     cookie: chairCookie,
   });
   await fac.until(
@@ -572,16 +761,32 @@ try {
   check(fac.tokenRejected, "the old officer token no longer works");
   await chair.ok({ type: "participant.remove", id: ben.participantId });
   await benC.until("is told they were removed", () => benC.revoked !== null);
-  check(
-    (await join(benCookie, "Ben")).status === 403,
-    "a removed member can't rejoin with the same account",
-  );
+  benC.close();
+  await benC.connect();
+  check(benC.tokenRejected, "a removed member's token no longer works");
 
   for (const c of [chair, fac, anaC, benC, caiC, display]) c.close();
   console.log("\nAll checks passed.");
 } catch (err) {
   console.error(err);
+  await new Promise((r) => setTimeout(r, 1500)); // its logs trail the responses
+  console.error(`
+The dev server's last output:
+${output.slice(-4000)}`);
   process.exitCode = 1;
 } finally {
+  await browser?.close();
   stopServer();
+  // workerd lets go of its files a moment after it's killed. (Bun's rmSync
+  // doesn't retry by itself.)
+  for (let attempt = 1; ; attempt++) {
+    try {
+      rmSync(STATE, { recursive: true, force: true });
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EBUSY" || attempt === 40)
+        throw err;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
 }

@@ -1,5 +1,5 @@
 import { PresenterRemote } from "./PresenterRemote.tsx";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ENTRY_KIND_LABELS,
   INTERRUPT_KINDS,
@@ -30,21 +30,80 @@ import { useLayoutWatch } from "../lib/layout.ts";
 import { at } from "../lib/base.ts";
 import { api, useToken } from "../lib/session.ts";
 
+/** A check-in link carries its code in the fragment: `/join#checkin=<code>`. */
+function checkinCode(): string | null {
+  return new URLSearchParams(location.hash.slice(1)).get("checkin");
+}
+
 /** The member's phone: join once, then get on the stack in one tap. */
 export function Join() {
   const [token, setToken] = useToken("member");
-  const { conn, view, viewer, status, tokenRejected, revoked } =
-    useConnection(token);
+  const [checkin, setCheckin] = useState<{
+    code: string;
+    error: string | null;
+  } | null>(() => {
+    const code = checkinCode();
+    return code ? { code, error: null } : null;
+  });
+  const { conn, view, viewer, status, tokenRejected, revoked } = useConnection(
+    checkin ? null : token,
+  );
   const [toast, showToast] = useToast();
   useLayoutWatch(conn, "join");
+
+  // A check-in link: trade its code for this device's member token, once.
+  useEffect(() => {
+    if (!checkin || checkin.error) return;
+    api<JoinResponse>(at("/api/checkin"), {
+      body: { code: checkin.code },
+    }).then(
+      (res) => {
+        history.replaceState(null, "", location.pathname);
+        setToken(res.token);
+        setCheckin(null);
+      },
+      (err: Error) => {
+        history.replaceState(null, "", location.pathname);
+        setCheckin({ code: checkin.code, error: err.message });
+      },
+    );
+  }, []);
 
   const joined = viewer?.kind === "member";
   const needsJoin = !token || tokenRejected || revoked !== null;
 
+  if (checkin)
+    return (
+      <main className="page stack-v">
+        {checkin.error ? (
+          <>
+            <h1>Check-in link</h1>
+            <p className="banner">{checkin.error}</p>
+            {token && (
+              <button className="btn-primary" onClick={() => setCheckin(null)}>
+                Back to the meeting
+              </button>
+            )}
+          </>
+        ) : (
+          <p className="empty">Checking you in…</p>
+        )}
+      </main>
+    );
+
   return (
     <main className="page">
       {status !== "open" && <div className="banner">Reconnecting…</div>}
-      {needsJoin ? (
+      {needsJoin && view?.meeting.config.joining === "links" ? (
+        <div className="stack-v">
+          <h1>{view.meeting.title}</h1>
+          {revoked && <p className="banner">{revoked}</p>}
+          <p>
+            This meeting lets people in with their own check-in link. Ask at the
+            check-in desk for yours, then open it on this phone.
+          </p>
+        </div>
+      ) : needsJoin ? (
         <JoinForm
           title={view?.meeting.title}
           notice={
@@ -149,19 +208,7 @@ function JoinForm({
           </button>
         </div>
       </div>
-      {error === "Sign in first." ? (
-        <p className="banner">
-          This meeting asks members to sign in first, so you stay one person
-          across your devices.{" "}
-          <a
-            href={`/meetings?next=${encodeURIComponent(window.location.pathname)}`}
-          >
-            Sign in
-          </a>
-        </p>
-      ) : (
-        error && <p className="error">{error}</p>
-      )}
+      {error && <p className="error">{error}</p>}
       <button className="btn-primary btn-big" disabled={busy || !name.trim()}>
         Join
       </button>
