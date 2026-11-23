@@ -25,3 +25,6 @@ apps/desktop/artifacts-linux/
 # Cloudflare host: local secrets and wrangler's local state (D1, Durable Objects).
 apps/cloud/.dev.vars
 apps/cloud/.wrangler/
+
+# Fonts the PPTX compiler fetches (packages/pptx/scripts/fetch-fonts.ts).
+packages/pptx/fonts/

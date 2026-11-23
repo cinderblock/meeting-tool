@@ -21,3 +21,13 @@ In a new worktree on Windows (2026-11-22, `core.autocrlf=true`), `oxfmt --check 
 has CRLF line endings and oxfmt writes LF (its `endOfLine` has no `auto`). Reproduce:
 `git worktree add`, then `bun install && bun run fmt:check`. It matters because
 `bun run check` fails before it reaches the tests, on any fresh Windows clone.
+
+## Bun's fetch can't reach github.com from this machine
+
+`fetch("https://github.com/")` fails in Bun 1.4.4 and 1.4.5 with
+`EPROTO: The TLS handshake failed` (2026-11-22, Windows 11 on noook), while Node 26
+and curl reach it and Bun reaches `raw.githubusercontent.com`. Reproduce:
+`bun -e "await fetch('https://github.com/')"`. It matters because the server downloads
+cloudflared from GitHub releases with Bun's fetch (`apps/server/src/tunnel.ts`), so the
+host console's "download cloudflared" would fail here too. The PPTX font fetcher runs under
+Node for this reason.

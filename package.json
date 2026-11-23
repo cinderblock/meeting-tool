@@ -8,6 +8,8 @@
   ],
   "type": "module",
   "scripts": {
+    "postinstall": "node packages/pptx/scripts/fetch-fonts.ts",
+    "fonts": "node packages/pptx/scripts/fetch-fonts.ts",
     "dev": "bun run --filter '@meeting/server' --filter '@meeting/web' dev",
     "build": "bun run --filter '@meeting/web' build",
     "start": "bun run build && bun run --filter '@meeting/server' start",
