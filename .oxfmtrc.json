@@ -19,6 +19,7 @@
     "apps/cloud/.wrangler/**",
     "apps/cloud/migrations/**",
     "packages/slideshow/vendor/**",
+    "packages/pptx/vendor/**",
     "apps/cloud/worker-configuration.d.ts"
   ]
 }
