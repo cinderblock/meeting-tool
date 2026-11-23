@@ -624,8 +624,17 @@ here officers are chair or facilitator, and any officer enters hand counts).
 - [x] Combined with meeting-app (2026-11-22): the vote record (hand counts per room,
       recounts, corrections, secret ballots) in core, one `MeetingEngine` behind an
       `EventStore` seam, and `apps/cloud` running locally under `wrangler dev`.
-- [ ] Cloudflare host: deploy target, hostname and name are the user's call; email
-      sender (question 17); teller/check-in roles; hibernation and phone testing.
+- [ ] Cloudflare host (the Workers build is the one to host; user, 2026-11-22: "i thought
+      we designed this to run on workers, not my server"; the noook tunnel idea is
+      dropped). Before deploying: registration-link and passkey sign-in (decided, not built:
+      `apps/cloud` still has better-auth magic links); the Cloudflare account and hostname
+      (question 7: a Worker's custom domain must be in the zone's account); a public GitHub
+      repo with Workers Builds (question 11); D1 `meeting-cloud`, R2 `meeting-decks`, the
+      `BETTER_AUTH_SECRET` secret. Then teller/check-in roles, hibernation, phone testing.
+- [ ] Check-in desk links (user, 2026-11-22): the desk issues each in-person member their
+      own single-use join link or QR, instead of an open sign-up link. It binds to the first
+      device that opens it, so nobody joins twice; issuing a new one signs out the old
+      device. In core, so both hosts get it.
 - [ ] Shadow-run readiness for the next general meeting: one person driving chair,
       stack and display from one laptop.
 - [ ] Rule-set configuration: SV DSA variant vs RONR (needs the chapter's rules).
