@@ -26,6 +26,7 @@ import {
 } from "../components/bits.tsx";
 import { useConnection, useNow, type Connection } from "../lib/connection.ts";
 import { useLayoutWatch } from "../lib/layout.ts";
+import { at } from "../lib/base.ts";
 import { api, useToken } from "../lib/session.ts";
 
 /** The member's phone: join once, then get on the stack in one tap. */
@@ -88,7 +89,7 @@ function JoinForm({
     setBusy(true);
     setError(null);
     try {
-      const res = await api<JoinResponse>("/api/join", {
+      const res = await api<JoinResponse>(at("/api/join"), {
         body: { name, pronouns, location },
       });
       onJoined(res.token);
@@ -147,7 +148,19 @@ function JoinForm({
           </button>
         </div>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error === "Sign in first." ? (
+        <p className="banner">
+          This meeting asks members to sign in first, so you stay one person
+          across your devices.{" "}
+          <a
+            href={`/meetings?next=${encodeURIComponent(window.location.pathname)}`}
+          >
+            Sign in
+          </a>
+        </p>
+      ) : (
+        error && <p className="error">{error}</p>
+      )}
       <button className="btn-primary btn-big" disabled={busy || !name.trim()}>
         Join
       </button>

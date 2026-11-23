@@ -7,6 +7,7 @@ import type {
   ServerMessage,
   Viewer,
 } from "@meeting/core";
+import { at } from "./base.ts";
 
 export type ConnectionStatus = "connecting" | "open" | "reconnecting";
 
@@ -67,7 +68,7 @@ export class Connection {
 
   private connect() {
     if (!this.running) return;
-    const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
+    const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${at("/ws")}`;
     const ws = new WebSocket(url);
     this.ws = ws;
     ws.onopen = () => {

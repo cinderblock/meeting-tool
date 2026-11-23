@@ -1,0 +1,56 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "meeting-cloud",
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The web app's build (`bun run build` at the repo root). Every request reaches the
+  // worker first; whatever isn't API or WebSocket falls through to these files, and an
+  // unknown path gets index.html, since the web app routes on the client.
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true,
+  },
+
+  "observability": { "enabled": true },
+
+  // Cloudflare otherwise serves every deployed version at its own workers.dev hostname.
+  // Nothing here needs them.
+  "preview_urls": false,
+
+  // ── LOCAL DEVELOPMENT ONLY ────────────────────────────────────────────────
+  //
+  // No `account_id` and a placeholder `database_id`, so a bare `wrangler deploy` can't
+  // push to whichever account happens to be signed in. A deploy target gets its own
+  // `env` block once the user approves one; none exists yet.
+
+  "dev": { "port": 7793, "ip": "localhost" },
+
+  "vars": {
+    // Must match the dev server's address for sign-in links and the origin checks.
+    "BETTER_AUTH_URL": "http://localhost:7793",
+    // `.dev.vars` turns this on locally: sign-in links go to the console, not email.
+    "DEV_PRINT_MAGIC_LINKS": "false",
+  },
+
+  // Signs better-auth sessions. Locally from `.dev.vars`; a deployment gets its own.
+  "secrets": { "required": ["BETTER_AUTH_SECRET"] },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "meeting-cloud",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+
+  "durable_objects": {
+    "bindings": [{ "name": "MEETING", "class_name": "MeetingDO" }],
+  },
+
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MeetingDO"] }],
+}

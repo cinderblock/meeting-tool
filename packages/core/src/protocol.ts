@@ -157,6 +157,30 @@ export interface HostInfo {
 
 export type ApiError = { error: string };
 
+/**
+ * The Cloudflare host only (`apps/cloud`): accounts and many meetings. Each
+ * meeting's pages live under `/m/<id>/`, with the same API and socket as the
+ * server's beneath that prefix.
+ */
+export interface CloudAccount {
+  id: Id;
+  email: string;
+  name: string;
+}
+
+export interface CloudMeeting {
+  id: Id;
+  title: string;
+  createdAt: Millis;
+  /** Your role in it. */
+  role: OfficerRole;
+}
+
+export interface CloudOfficer {
+  email: string;
+  role: OfficerRole;
+}
+
 /** Token header used by every authenticated HTTP call. */
 export const AUTH_HEADER = "authorization";
 export const bearer = (token: string) => `Bearer ${token}`;

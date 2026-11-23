@@ -21,3 +21,7 @@ apps/desktop/artifacts-linux/
 
 # Collected builds (scripts/release.ts).
 /release/
+
+# Cloudflare host: local secrets and wrangler's local state (D1, Durable Objects).
+apps/cloud/.dev.vars
+apps/cloud/.wrangler/

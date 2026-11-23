@@ -53,6 +53,13 @@ Server options:
 | `--web <dir>`              | (built in)  | Serve a different build of the web app                                              |
 | `--version`                |             | Print the build's version and exit                                                  |
 
+### On Cloudflare instead
+
+`apps/cloud` hosts the same meetings on Cloudflare (a Worker, a Durable Object per
+meeting, D1 accounts with magic-link sign-in) with the same web app, for meetings
+without an officer's computer in the room. Developed locally only so far; see
+[`apps/cloud/README.md`](apps/cloud/README.md).
+
 ### One file to hand out
 
 ```sh

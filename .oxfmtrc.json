@@ -15,6 +15,9 @@
     "apps/desktop/build/**",
     "apps/desktop/artifacts/**",
     "apps/desktop/artifacts-linux/**",
-    "release/**"
+    "release/**",
+    "apps/cloud/.wrangler/**",
+    "apps/cloud/migrations/**",
+    "apps/cloud/worker-configuration.d.ts"
   ]
 }

@@ -18,6 +18,7 @@ import {
   type Run,
 } from "../components/bits.tsx";
 import { useNow, type Connection } from "../lib/connection.ts";
+import { at, CLOUD } from "../lib/base.ts";
 import { api } from "../lib/session.ts";
 
 const KINDS: { value: AgendaKind; label: string }[] = [
@@ -512,7 +513,12 @@ export function DisplayPanel({ view, run }: { view: MeetingView; run: Run }) {
     <section className="card stack-v">
       <header style={{ marginBottom: 0 }}>
         <h2 style={{ flex: 1 }}>Display</h2>
-        <a className="small" href="/display" target="_blank" rel="noreferrer">
+        <a
+          className="small"
+          href={at("/display")}
+          target="_blank"
+          rel="noreferrer"
+        >
           Open
         </a>
       </header>
@@ -965,7 +971,7 @@ export function MeetingPanel({
 }) {
   const [title, setTitle] = useState("");
   async function exportLog() {
-    const res = await fetch("/api/meetings/active/log", {
+    const res = await fetch(at("/api/meetings/active/log"), {
       headers: { authorization: `Bearer ${token}` },
     });
     if (!res.ok) return showToast("Export failed.");
@@ -981,41 +987,47 @@ export function MeetingPanel({
       <summary>Meeting</summary>
       <div className="stack-v" style={{ marginTop: "0.75rem" }}>
         <button onClick={exportLog}>Download the full record (JSON)</button>
-        <form
-          className="stack-v"
-          style={{ gap: "0.5rem" }}
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (
-              !confirmTwice(
-                "Start a new meeting? Members will need to join again.",
+        {CLOUD ? (
+          <a className="small" href="/meetings">
+            Your meetings, officers and new meetings
+          </a>
+        ) : (
+          <form
+            className="stack-v"
+            style={{ gap: "0.5rem" }}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (
+                !confirmTwice(
+                  "Start a new meeting? Members will need to join again.",
+                )
               )
-            )
-              return;
-            try {
-              await api("/api/meetings", { body: { title }, token });
-              setTitle("");
-            } catch (err) {
-              showToast((err as Error).message);
-            }
-          }}
-        >
-          <label>
-            Start a new meeting
-            <input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="General meeting, November"
-              maxLength={80}
-              required
-            />
-          </label>
-          <button>Start new meeting</button>
-          <p className="small faint">
-            The current meeting's record is kept on this computer. Officer
-            devices stay paired.
-          </p>
-        </form>
+                return;
+              try {
+                await api("/api/meetings", { body: { title }, token });
+                setTitle("");
+              } catch (err) {
+                showToast((err as Error).message);
+              }
+            }}
+          >
+            <label>
+              Start a new meeting
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="General meeting, November"
+                maxLength={80}
+                required
+              />
+            </label>
+            <button>Start new meeting</button>
+            <p className="small faint">
+              The current meeting's record is kept on this computer. Officer
+              devices stay paired.
+            </p>
+          </form>
+        )}
       </div>
     </details>
   );

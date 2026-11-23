@@ -1,5 +1,5 @@
 import "./chair.css";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ENTRY_KIND_LABELS,
   INTERRUPT_KINDS,
@@ -7,6 +7,7 @@ import {
   formatDuration,
   type EntryKind,
   type MeetingView,
+  type PairResponse,
 } from "@meeting/core";
 import {
   confirmTwice,
@@ -19,7 +20,8 @@ import {
 } from "../components/bits.tsx";
 import { useConnection, useNow, type Connection } from "../lib/connection.ts";
 import { useLayoutWatch } from "../lib/layout.ts";
-import { useToken } from "../lib/session.ts";
+import { CLOUD, at } from "../lib/base.ts";
+import { api, useToken } from "../lib/session.ts";
 import {
   AgendaPanel,
   DisplayPanel,
@@ -39,6 +41,16 @@ export function Chair() {
   const [toast, showToast] = useToast();
   useLayoutWatch(conn, "chair");
 
+  if (CLOUD && (!token || tokenRejected || revoked)) {
+    return (
+      <AccountPairing
+        notice={
+          revoked ?? (tokenRejected ? "Your officer session ended." : null)
+        }
+        onPaired={setToken}
+      />
+    );
+  }
   if (!token || tokenRejected || revoked) {
     return (
       <main className="page stack-v">
@@ -529,5 +541,65 @@ function AddToStack({ view, run }: { view: MeetingView; run: Run }) {
         </div>
       )}
     </form>
+  );
+}
+
+/**
+ * On the Cloudflare host, an account the meeting lists as an officer is what
+ * pairs a device: no QR code. Tries once on load; signing in comes first.
+ */
+function AccountPairing({
+  notice,
+  onPaired,
+}: {
+  notice: string | null;
+  onPaired: (token: string) => void;
+}) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const [signIn, setSignIn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function pair() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const res = await api<PairResponse>(at("/api/pair"), { body: {} });
+      onPaired(res.token);
+    } catch (err) {
+      const message = (err as Error).message;
+      setSignIn(message === "Sign in first.");
+      setProblem(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    if (!notice) void pair();
+    // Once, on arrival; after a revoked session, wait for a click.
+  }, []);
+  return (
+    <main className="page stack-v">
+      <h1>Officer console</h1>
+      {notice && <p className="banner">{notice}</p>}
+      {signIn ? (
+        <p>
+          <a
+            className="btn btn-primary"
+            href={`/meetings?next=${encodeURIComponent(location.pathname)}`}
+          >
+            Sign in to open the console
+          </a>
+        </p>
+      ) : (
+        <>
+          {problem && <p className="banner">{problem}</p>}
+          <button className="btn-primary" disabled={busy} onClick={pair}>
+            {busy ? "Opening…" : "Open the console with my account"}
+          </button>
+        </>
+      )}
+      <p className="muted small">
+        <a href="/meetings">Your meetings</a>
+      </p>
+    </main>
   );
 }

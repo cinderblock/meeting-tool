@@ -1,0 +1,24 @@
+{
+  "name": "@meeting/cloud",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cd ../.. && bun run build && cd apps/cloud && bun run db:migrate && wrangler dev",
+    "typecheck": "wrangler types --strict-vars=false && tsc -p . && tsc -p scripts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "wrangler d1 migrations apply meeting-cloud --local",
+    "auth:schema": "auth generate --config src/auth.cli.ts --output src/db/auth-schema.ts --yes && drizzle-kit generate",
+    "smoke": "bun scripts/smoke.ts"
+  },
+  "dependencies": {
+    "@meeting/core": "workspace:*",
+    "better-auth": "^1.7.27",
+    "drizzle-orm": "^0.45.4",
+    "valibot": "^1.5.0"
+  },
+  "devDependencies": {
+    "auth": "1.7.27",
+    "drizzle-kit": "^0.31.11",
+    "wrangler": "^4.166.0"
+  }
+}

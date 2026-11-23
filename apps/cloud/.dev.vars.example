@@ -1,0 +1,7 @@
+# Copy to .dev.vars for local development (it's git-ignored).
+
+# Signs better-auth sessions. Any long random string locally, e.g. `openssl rand -base64 32`.
+BETTER_AUTH_SECRET=
+
+# Print sign-in links to the wrangler dev console instead of emailing them.
+DEV_PRINT_MAGIC_LINKS=true

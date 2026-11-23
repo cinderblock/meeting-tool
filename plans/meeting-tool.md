@@ -1,10 +1,10 @@
 # Meeting tool — plan
 
-Started 2026-10-23 3:00 AM PDT (10:00Z). Status (2026-10-24 1:00 PM PDT (20:00Z)):
-**phases 1–2 done; yes/no voting, Slack results, HTTPS-only phone links, cloudflared
-management, layout-overflow checks and the single-file binary built.** Next: the Electrobun
-desktop app, then getting ready for the user's shadow run at the next
-general meeting.
+Started 2026-10-23 3:00 AM PDT (10:00Z). Status (2026-11-22): **phases 1–2 done, the
+desktop app built, and meeting-app combined in: hand counts per room with recounts and
+corrections, secret ballots, and a Cloudflare host (`apps/cloud`) running locally.**
+Next: the user's shadow run at the next general meeting; for the Cloudflare host, the
+user's calls on deploying, a hostname and an email sender.
 
 ## Goal
 
@@ -398,15 +398,21 @@ committed with every check passing.
    `reduce`, per-role views and the self-priority memory, behind an `EventStore`
    interface (`load`, atomic `append` of events plus secret ballots). Backends: the
    server's `bun:sqlite` file, and the Durable Object's SQLite.
-3. **`apps/cloud`** (current): a Worker serving `apps/web`'s build as static assets, one Durable
+3. **`apps/cloud`** (done locally; smoke test passes, 35 checks): a Worker serving `apps/web`'s build as static assets, one Durable
    Object per meeting (WebSocket hibernation), D1 for accounts and the meetings index,
    better-auth magic links. Same wire protocol (`hello`/`welcome`/`view`/`result`); a
    signed-in account maps to an officer role or a participant. Developed and tested
    with `wrangler dev` only; nothing deployed without the user's yes.
 
-From meeting-app, still to carry over after that: its open questions (12–17 below),
-teller and check-in-desk roles for accounts, and the smoke test that runs a whole
-meeting over WebSockets against the local Worker.
+   As built: pages, API and socket under `/m/<id>/` (the web app reads its base from
+   the path, `apps/web/src/lib/base.ts`); `/meetings` to sign in, list, create, and
+   manage officers by email (D1 `meeting_officer`). An officer's account earns a
+   device token at `/m/<id>/api/pair`, a member's account joins once (one account,
+   one participant), and the socket protocol is unchanged. Port 7793.
+
+Carried over and done: the open questions (12–17 below), the smoke test. Still to
+carry over: teller and check-in-desk roles (meeting-app had chair/teller/check-in;
+here officers are chair or facilitator, and any officer enters hand counts).
 
 ### Build order (proposed)
 
@@ -474,6 +480,19 @@ meeting over WebSockets against the local Worker.
 - **Monitor ids and order:** Electrobun's display ids are OS handles (65624, 131073…),
   and its order isn't the desk's, so the console numbers screens left to right by
   their bounds. Sizes shown are bounds × scale factor (real pixels).
+
+- **Secret ballots and Durable Object point-in-time recovery** (from meeting-app):
+  a DO's SQLite keeps 30 days of point-in-time recovery, so someone with access to
+  the Cloudflare account could step through states and match each new
+  `secret_ballot` row to the `vote.secret_cast` beside it. The random key only hides
+  order from a single snapshot. Fine for "not visible to other members"; not for
+  contested elections (question 12).
+- **Wrangler types without `.dev.vars`:** `secrets.required` in `wrangler.jsonc`
+  declares `BETTER_AUTH_SECRET` for type generation, and `wrangler types
+  --strict-vars=false` types vars as `string` (otherwise `DEV_PRINT_MAGIC_LINKS:
+  "false"` becomes a literal type that `=== "true"` can't match).
+- **Not tested yet on Cloudflare:** a Durable Object hibernating and waking with
+  sockets open (workerd locally doesn't evict), and real phones against it.
 
 - **Python on this machine defaults to cp1252.** `open()` without `encoding=` fails on
   UTF-8 files containing `─` (seen on `apps/server/src/main.ts`, "UnicodeDecodeError:
@@ -584,6 +603,11 @@ meeting over WebSockets against the local Worker.
       installer, the Linux x64 one via WSL, `SHA256SUMS`.
 - [ ] macOS and ARM desktop builds: need a Mac / ARM machine, or CI runners (the repo
       has no remote yet; open question 11).
+- [x] Combined with meeting-app (2026-11-22): the vote record (hand counts per room,
+      recounts, corrections, secret ballots) in core, one `MeetingEngine` behind an
+      `EventStore` seam, and `apps/cloud` running locally under `wrangler dev`.
+- [ ] Cloudflare host: deploy target, hostname and name are the user's call; email
+      sender (question 17); teller/check-in roles; hibernation and phone testing.
 - [ ] Shadow-run readiness for the next general meeting: one person driving chair,
       stack and display from one laptop.
 - [ ] Rule-set configuration: SV DSA variant vs RONR (needs the chapter's rules).
