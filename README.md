@@ -179,6 +179,12 @@ apps/web        React + Vite: display, member, chair and host pages
 
 ---
 
+## License
+
+[GNU Affero General Public License v3.0 or later](LICENSE) (`AGPL-3.0-or-later`).
+Anyone who runs a modified version for others to use over a network must offer them
+its source. Code ported from other projects keeps its own license headers.
+
 ## Conventions
 
 - **Never commit member data.** `data/` is gitignored. Tests use temporary

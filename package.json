@@ -1,6 +1,7 @@
 {
   "name": "svdsa-meeting-tool",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "workspaces": [
     "packages/*",
     "apps/*"

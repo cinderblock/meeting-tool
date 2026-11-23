@@ -117,6 +117,9 @@ research note). The real options, and choosing between them is open question 1:
   externally run cloudflared; nothing else needed yet.
 - **Architecture as proposed** below (Bun/TS server, event log, one web app, a desktop
   shell later). The user said "let's get building" after reading it, with no objection.
+- **License: AGPL-3.0-or-later** (user, 2026-11-22: "we're staying AGPL", "let's add
+  AGPL to our license"). `LICENSE` is the FSF's text; every package says so. Porting
+  code from LibreOffice (MPL-2.0 / LGPLv3+) is fine; keep each file's header.
 - **Combine with `../meeting-app`** (user, 2026-11-22: "combine it"). That repo, built
   the same day as a Cloudflare-hosted meeting app, becomes `apps/cloud` here, a second
   host for the same core. Its vote record replaces the single hand count. See
