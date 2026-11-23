@@ -52,8 +52,16 @@ same player as one-layer-per-page decks.
 0. [x] **Engine spike**: vendor the engine; build the module; stub layers (boxes per
        shape); play the test deck's timing JSON in a browser; next/prev/jump/trigger.
        Two-screen sync moved to step 3 (it is `Player.show(position)` over our socket).
-1. [ ] **Static compiler** (current): tier 1 in the research doc (tier 1 in the research doc) + fidelity harness against
+1. [ ] **Static compiler** (current): tier 1 in the research doc + fidelity harness against
        PowerPoint's PNGs.
+       - [x] Geometry: 187 presets + custom (delegated, merged `bee8b20`)
+       - [x] Fonts: pinned, checksummed fetch; substitutes; HarfBuzz (`341e6d4`)
+       - [x] Colours, fills, outlines, text cascade and layout, glyph outlines (`ef90a12`)
+       - [x] Compile in the browser: `pptxCompiler()` Vite plugin, `/fonts/` (`4e14700`)
+       - [ ] Tables (current), SmartArt fallback drawing, OLE/equation fallback pictures
+       - [ ] Fidelity harness + more PowerPoint-made decks (delegated:
+             [thread](t3-thread://v2/ab3781d7-a1dd-4bbb-b3e9-6331e19b7569/thread:delegated-task:command%3Amcp%3A13dfca81-5b4e-493f-86ae-dbb8a21d63ce%3Adelegate-task%3Aaaa85669-4599-4a54-98a7-d1e371a7f871))
+       - [ ] Embedded fonts (obfuscated .fntdata), effects (shadow), EMF/WMF pictures
 2. [ ] Motion: full timing conversion, per-paragraph layers, transitions incl. Morph.
 3. [ ] Meeting integration: upload, decks on agenda items, display, presenter remote,
        chair takeover, sync over the WebSocket, both hosts.
@@ -77,8 +85,18 @@ same player as one-layer-per-page decks.
   shown (`currentEffect: nCurrentEffect - 1`); the player reads `nCurrentEffect`.
 - A trigger click is `notifyEvent(OnClick, shapeId)` **plus** `handler.update()`, as
   `SourceEventElement.handleClick` does; without `update()` nothing plays.
-- Chrome draws SVG text with huge font sizes (EMU units) tiny: layers use points as the
-  SVG user unit.
+- Chrome draws SVG `<text>` with huge font sizes (EMU units) tiny. Layers keep EMU as the
+  user unit because text is drawn as glyph outlines (`<use>` of per-layer glyph paths),
+  never as `<text>`.
+- **PowerPoint doesn't form standard ligatures**; HarfBuzz does by default ("Office" shaped
+  as O·ffi·c·e). Layout turns `liga`/`clig` off and `kern` on per the run's `kern` size.
+- **Calibri Light** (titles in the 2013–2022 Office theme) has no free metric-compatible
+  font; it draws as Carlito Regular, visibly heavier. Akasia (an Aptos clone) is gone from
+  Codeberg (404, 2026-11-22), so Aptos maps to Source Sans 3 (LibreOffice's choice).
+- Bun's `fetch` can't complete TLS with github.com on noook (ISSUES.md); the font fetcher
+  runs under Node.
+- The geometry worker found chartPlus/chartStar/chartX list their outline path before the
+  filled box: the renderer draws all fills, then all outlines.
 - Headless Chrome needs `--use-angle=swiftshader --enable-unsafe-swiftshader` for WebGL2.
 - PowerPoint COM positions are points (16:9 slide is 720×405 pt); `Presentations.Add(0)`
   keeps PowerPoint off screen. It must not already be running (COM would attach).
