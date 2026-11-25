@@ -29,8 +29,8 @@ agenda item, the floor clear, new business open) and pings them a little ahead o
   `plans/meeting-tool.md` ("Motion stack with precedence") describes them; Cameron chose
   full Robert's Rules with precedence (2026-11-22).
 - The chapter has its own Zoom account (Cameron, 2026-11-22).
-- noook has no NVIDIA GPU (only Intel UHD, plus a DisplayLink adapter), so local
-  speech-to-text on noook would run on the CPU.
+- noook has no NVIDIA GPU (only Intel UHD, plus a DisplayLink adapter). **Sentinel**
+  (the build host) is available for GPU speech-to-text (Cameron, 2026-11-24).
 - The Anthropic API key goes in `.env.local` at the repo root (ignored by git; Bun loads
   it automatically). Plain `.env` is **not** ignored here.
 
@@ -45,6 +45,9 @@ agenda item, the floor clear, new business open) and pings them a little ahead o
 - **Chapter approval for AI transcription is deferred** until it works (Cameron,
   2026-11-22: "lets get it working first"). Until then, only replays and private tests.
 - **Claude API spend for the replay prototype is approved** (Cameron, 2026-11-22).
+- **GPU speech-to-text runs on Sentinel** if an NVIDIA GPU is needed (Cameron,
+  2026-11-24). So capture and transcription can be on different machines: the capture
+  computer streams audio to Sentinel over the LAN.
 
 ## Design
 
@@ -89,7 +92,8 @@ Zoom client (member) ──system audio──▶ Capture ──▶ Speech-to-tex
    - Real backend, live: **capture + speech-to-text**. A computer in the meeting as a
      member, Windows WASAPI loopback capture of the Zoom client's output, then streaming
      speech-to-text. Speaker names are lost this way; the interpreter infers "the chair"
-     from what's said. Engine to pick in step 5 (noook has no CUDA GPU).
+     from what's said. Engine to pick in step 5; a local GPU model runs on Sentinel,
+     fed audio from the capture computer.
    - Possible later: Zoom RTMS (Zoom's own live transcript with names; per-minute
      Developer Pack credits; [Zoom RTMS](https://www.zoom.com/en/realtime-media-streams/)).
 2. **`Interpreter`**: `(state, recentLines) → ProposedCommand[]`. Real backend: Claude
@@ -144,7 +148,8 @@ Zoom client (member) ──system audio──▶ Capture ──▶ Speech-to-tex
 3. **Replay harness** (`packages/tracker`): replay source → Claude interpreter → core →
    log and score against the labels. Iterate on the prompt until accuracy is usable.
 4. Live page with flowchart highlighting, driven by the replay.
-5. Live audio: capture computer, loopback, speech-to-text engine choice.
+5. Live audio: capture computer, loopback, stream to Sentinel, speech-to-text engine
+   choice (GPU on Sentinel).
 6. Clerk correction UI.
 7. v2: subscriptions and Web Push; "I want to propose" matching.
 
