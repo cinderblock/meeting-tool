@@ -52,6 +52,14 @@ agenda item, the floor clear, new business open) and pings them a little ahead o
 - **Manual mode comes first** (Cameron, 2026-11-24: "Sounds good. Do it"). A person
   advances the tracker by hand, quickly and reliably, with undo, so it works with no AI
   at all. The AI comes after, as another source of the same commands.
+- **Controls: both, chosen at runtime** (Cameron, 2026-11-24: "runtime selectable, or
+  both..."). Each officer device picks, in the console header, between the full console
+  (with a Motions panel) and a Motions-only clerk view with big buttons and keyboard
+  shortcuts. Same page, same pairing; the choice is kept per device.
+- **Loading a past meeting is a feature** (Cameron, 2026-11-24, on the test-data item:
+  "should be included as a feature"). Users import a meeting's transcript (Zoom
+  transcript, VTT, SRT), and later a recording, and replay it through the tracker. That
+  is the replay `TranscriptSource` with a UI, and it's how test data gets in.
 
 ## Design
 
@@ -159,10 +167,14 @@ Zoom client (member) ──system audio──▶ Capture ──▶ Speech-to-tex
    seconds, amendments (two levels), the ranked subsidiary and privileged motions, votes
    and thresholds as data, plus "legal next steps" for a state and the take-back event.
    Shared with the chair's console later. Tests first. Needs nothing from Cameron.
-2. **Manual mode** ← _current_: the clerk screen (legal-steps buttons, shortcuts, take back) and the
-   live page (agenda, pending-motion ladder, lit flowchart node), over the existing
-   WebSocket. Usable at a real meeting with no AI.
-3. **Test data** (for the AI only). The only transcript on hand
+2. **Manual mode** ← _current_: a Motions panel in the officer console and a
+   Motions-only clerk view, switchable per device (legal-steps buttons, shortcuts, take
+   back); then the pending motions read-only on the display and member page, and the
+   live page with the lit flowchart node. Over the existing WebSocket. Usable at a real
+   meeting with no AI.
+3. **Import a past meeting** (feature): upload a transcript (Zoom transcript, VTT,
+   SRT) and replay it, with the transcript shown beside the motions; recordings later,
+   transcribed on Sentinel (step 6). **Test data** for the AI comes in this way. The only transcript on hand
    (`../stack/sources/raw/2026-07-27-tech-wg-meeting-transcript.txt`, a Zoom transcript)
    is an informal working-group call with no motions (2 hits for motion/second/"all in
    favor" in 878 lines), so it can't test this. Need a real meeting run under Robert's
@@ -175,7 +187,8 @@ Zoom client (member) ──system audio──▶ Capture ──▶ Speech-to-tex
    buttons. Iterate on the prompt until accuracy is usable. Needs the API key.
 5. Live audio: capture computer, loopback, stream to Sentinel, speech-to-text engine
    choice (GPU on Sentinel).
-6. v2: subscriptions and Web Push; "I want to propose" matching.
+6. Import a recording: the same speech-to-text on Sentinel, then step 3's replay.
+7. v2: subscriptions and Web Push; "I want to propose" matching.
 
 ## Progress
 
@@ -184,25 +197,21 @@ Zoom client (member) ──system audio──▶ Capture ──▶ Speech-to-tex
 - [x] Where it lives, audio route, approval timing, API spend: answered (2026-11-22)
 - [x] Manual mode first: decided (2026-11-24)
 - [x] Motion stack in core (`8a59f8e`, `packages/core/src/motions.ts`)
-- [ ] Manual mode: clerk screen and live page
+- [ ] Manual mode: console panel and clerk view
+- [ ] Manual mode: motions on the display and member page; live flowchart page
+- [ ] Import a past meeting's transcript
 - [ ] Test data with motions, labelled
 - [ ] Anthropic API key in `.env.local`
 - [ ] Replay harness and first accuracy score
 
 ## Open questions for Cameron
 
-1. **Test data:** do you have a Zoom transcript (or recording) of a chapter general
-   meeting with real motions? _Recommendation: use it if so (it matches the chair's
-   style); otherwise I'll pull captions from a public DSA convention session._
+1. **Test data:** importing is now a feature (decided above), but building and scoring it
+   needs a first real meeting with motions. Do you have a chapter general meeting's
+   Zoom transcript? _Recommendation: use it if so (it matches the chair's style);
+   otherwise I'll develop against captions from a public DSA convention session._
 2. **Capture computer** (needed at step 5, not now): which machine joins Zoom and runs
    capture during a meeting? _Recommendation: a spare laptop or a Hyper-V VM, not noook._
-
-3. **Where the manual controls go:** a Motions panel in the existing chair console
-   (`apps/web/src/pages/Chair.tsx`), with the pending motions also on the room display
-   and member page? Or a separate clerk page? _Recommendation: the chair console panel,
-   since the officers already have it open, plus a read-only motions block on the
-   display and member page. A separate page only if a dedicated clerk wants a bigger
-   layout._
 
 ## Findings
 
