@@ -1,8 +1,8 @@
 # Live meeting tracker: meeting audio → transcript → AI → live flowcharts
 
 **Plan path:** `plans/live-meeting-tracker.md` (in meeting-tool)
-**Status (2026-11-22):** design settled, nothing built. Next: the API key and test data
-for the replay prototype (step 1).
+**Status (2026-11-24):** design settled, nothing built. Next: the motion stack in core
+(step 1), then manual mode (step 2). The AI waits on test data and the API key.
 
 ## Goal
 
@@ -48,8 +48,26 @@ agenda item, the floor clear, new business open) and pings them a little ahead o
 - **GPU speech-to-text runs on Sentinel** if an NVIDIA GPU is needed (Cameron,
   2026-11-24). So capture and transcription can be on different machines: the capture
   computer streams audio to Sentinel over the LAN.
+- **Manual mode comes first** (Cameron, 2026-11-24: "Sounds good. Do it"). A person
+  advances the tracker by hand, quickly and reliably, with undo, so it works with no AI
+  at all. The AI comes after, as another source of the same commands.
 
 ## Design
+
+### Manual mode (the first and always-available input)
+
+- A clerk screen shows **only the steps that are legal right now** (the core computes
+  them from the state), as large buttons with keyboard shortcuts. "Seconded",
+  "Chair states the question", "Vote: adopted", "Next agenda item".
+- Steps that need a detail (the motion's wording, which amendment) take one short text
+  field; everything else is one tap.
+- **Undo:** "take back last step" retracts the most recent observed step. The retraction
+  is itself an event, so the log keeps both and the history stays legible. This fits
+  meeting-tool's "no generic undo" rule because the tracker's state is observed, not
+  official. Redo is just pressing the step again.
+- Illegal steps can't be pressed, so a mis-tap can't reach an impossible state.
+- When the AI is on, its proposals appear on the same screen as pre-filled buttons to
+  confirm, so manual mode and AI mode are one UI.
 
 ### The key decision: the AI proposes, the rules engine decides
 
@@ -78,7 +96,8 @@ Zoom client (member) ──system audio──▶ Capture ──▶ Speech-to-tex
                             Interpreter (Claude, tool calls → proposed commands)
                                                      │
                                                      ▼
-                            Core decide()/reduce()  ◀── clerk corrections
+                            Core decide()/reduce()  ◀── clerk screen (manual steps,
+                                                     │   confirmations, take-backs)
                                                      │
                                                      ▼
               Live page (WebSocket): agenda, pending-motion ladder, lit flowchart
@@ -135,32 +154,38 @@ Zoom client (member) ──system audio──▶ Capture ──▶ Speech-to-tex
 
 ## Plan / steps
 
-1. **Test data.** ← _current_ The only transcript on hand
+1. **Motion stack in `packages/core`** ← _current_: pure decide/reduce for main motions,
+   seconds, amendments (two levels), the ranked subsidiary and privileged motions, votes
+   and thresholds as data, plus "legal next steps" for a state and the take-back event.
+   Shared with the chair's console later. Tests first. Needs nothing from Cameron.
+2. **Manual mode**: the clerk screen (legal-steps buttons, shortcuts, take back) and the
+   live page (agenda, pending-motion ladder, lit flowchart node), over the existing
+   WebSocket. Usable at a real meeting with no AI.
+3. **Test data** (for the AI only). The only transcript on hand
    (`../stack/sources/raw/2026-07-27-tech-wg-meeting-transcript.txt`, a Zoom transcript)
    is an informal working-group call with no motions (2 hits for motion/second/"all in
    favor" in 878 lines), so it can't test this. Need a real meeting run under Robert's
-   Rules: a public recording with captions (a DSA convention session, a city council)
-   or a chapter general meeting's Zoom transcript. Hand-label one 20–30 minute stretch
-   with the steps that happened.
-2. **Motion stack in `packages/core`**: pure decide/reduce for main motions, seconds,
-   amendments (two levels), the ranked subsidiary and privileged motions, votes and
-   thresholds as data. Shared with the chair's console later. Tests first.
-3. **Replay harness** (`packages/tracker`): replay source → Claude interpreter → core →
-   log and score against the labels. Iterate on the prompt until accuracy is usable.
-4. Live page with flowchart highlighting, driven by the replay.
+   Rules: a chapter general meeting's Zoom transcript, or a public recording with
+   captions (a DSA convention session, a city council). Hand-label one 20–30 minute
+   stretch with the steps that happened. A manual-mode log from a real meeting is
+   exactly this label set.
+4. **Replay harness** (`packages/tracker`): replay source → Claude interpreter → core →
+   log and score against the labels; proposals show on the clerk screen as pre-filled
+   buttons. Iterate on the prompt until accuracy is usable. Needs the API key.
 5. Live audio: capture computer, loopback, stream to Sentinel, speech-to-text engine
    choice (GPU on Sentinel).
-6. Clerk correction UI.
-7. v2: subscriptions and Web Push; "I want to propose" matching.
+6. v2: subscriptions and Web Push; "I want to propose" matching.
 
 ## Progress
 
 - [x] Flowcharts written and reviewed (stack repo)
 - [x] Design drafted (2026-11-22)
 - [x] Where it lives, audio route, approval timing, API spend: answered (2026-11-22)
-- [ ] Anthropic API key in `.env.local`
-- [ ] Test data with motions, labelled
+- [x] Manual mode first: decided (2026-11-24)
 - [ ] Motion stack in core
+- [ ] Manual mode: clerk screen and live page
+- [ ] Test data with motions, labelled
+- [ ] Anthropic API key in `.env.local`
 - [ ] Replay harness and first accuracy score
 
 ## Open questions for Cameron
