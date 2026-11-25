@@ -1,8 +1,9 @@
 # Live meeting tracker: meeting audio → transcript → AI → live flowcharts
 
 **Plan path:** `plans/live-meeting-tracker.md` (in meeting-tool)
-**Status (2026-11-24):** design settled, nothing built. Next: the motion stack in core
-(step 1), then manual mode (step 2). The AI waits on test data and the API key.
+**Status (2026-11-24):** the motion engine is built (`8a59f8e`). Next: manual mode
+(step 2), waiting on where its controls go (open question 3). The AI waits on test data
+and the API key.
 
 ## Goal
 
@@ -154,11 +155,11 @@ Zoom client (member) ──system audio──▶ Capture ──▶ Speech-to-tex
 
 ## Plan / steps
 
-1. **Motion stack in `packages/core`** ← _current_: pure decide/reduce for main motions,
+1. **Motion stack in `packages/core`**, done 2026-11-24 (`8a59f8e`): pure decide/reduce for main motions,
    seconds, amendments (two levels), the ranked subsidiary and privileged motions, votes
    and thresholds as data, plus "legal next steps" for a state and the take-back event.
    Shared with the chair's console later. Tests first. Needs nothing from Cameron.
-2. **Manual mode**: the clerk screen (legal-steps buttons, shortcuts, take back) and the
+2. **Manual mode** ← _current_: the clerk screen (legal-steps buttons, shortcuts, take back) and the
    live page (agenda, pending-motion ladder, lit flowchart node), over the existing
    WebSocket. Usable at a real meeting with no AI.
 3. **Test data** (for the AI only). The only transcript on hand
@@ -182,7 +183,7 @@ Zoom client (member) ──system audio──▶ Capture ──▶ Speech-to-tex
 - [x] Design drafted (2026-11-22)
 - [x] Where it lives, audio route, approval timing, API spend: answered (2026-11-22)
 - [x] Manual mode first: decided (2026-11-24)
-- [ ] Motion stack in core
+- [x] Motion stack in core (`8a59f8e`, `packages/core/src/motions.ts`)
 - [ ] Manual mode: clerk screen and live page
 - [ ] Test data with motions, labelled
 - [ ] Anthropic API key in `.env.local`
@@ -195,6 +196,33 @@ Zoom client (member) ──system audio──▶ Capture ──▶ Speech-to-tex
    style); otherwise I'll pull captions from a public DSA convention session._
 2. **Capture computer** (needed at step 5, not now): which machine joins Zoom and runs
    capture during a meeting? _Recommendation: a spare laptop or a Hyper-V VM, not noook._
+
+3. **Where the manual controls go:** a Motions panel in the existing chair console
+   (`apps/web/src/pages/Chair.tsx`), with the pending motions also on the room display
+   and member page? Or a separate clerk page? _Recommendation: the chair console panel,
+   since the officers already have it open, plus a read-only motions block on the
+   display and member page. A separate page only if a dedicated clerk wants a bigger
+   layout._
+
+## Findings
+
+- **What the motion engine covers** (`packages/core/src/motions.ts`): main motions,
+  seconds, two levels of amendment, the subsidiary and privileged ladder (13 ranks),
+  thresholds per kind, how each was decided (voice, hands, unanimous consent, an app
+  vote by id, the chair's ruling), and take-back. Not yet: incidental motions (appeal,
+  suspend the rules, division of the question, objection to consideration) and
+  motions that bring a question back (reconsider, rescind, take from the table).
+- **Take-back is one step at a time**, and steps are fine-grained: taking back a
+  seconded amendment takes two taps (the second, then the amendment).
+- **A motion made with nothing pending that's normally privileged** (a recess with
+  nothing on the floor) is really a main motion and debatable. The engine treats it as
+  privileged; rare enough to leave.
+- **An adopted secondary amendment leaves the primary amendment's resulting wording
+  unknown**: the engine clears it, and whoever records the meeting re-enters it (or the
+  AI does).
+- **`bun run typecheck` failed on `@simplewebauthn/browser`** until
+  `bun install --frozen-lockfile` (2026-11-24): the passkey commit `a9b4435` added the
+  dependency and this checkout hadn't been reinstalled. Nothing to fix in the repo.
 
 ## Things not to do
 
