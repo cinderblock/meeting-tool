@@ -4,6 +4,13 @@ import {
   type Ephemeral,
   type QueueReason,
 } from "./stack.ts";
+import {
+  motionLabel,
+  motionOptions,
+  stepLabel,
+  type Motion,
+  type MotionOption,
+} from "./motions.ts";
 import type { DeckInfo } from "./slides.ts";
 import {
   canVote,
@@ -120,6 +127,13 @@ export interface VoteView extends VoteSummary {
     | null;
 }
 
+export interface MotionView extends Motion {
+  label: string;
+}
+
+/** How many decided motions the view carries, newest first. */
+const RECENT_MOTIONS = 20;
+
 export interface MeetingView {
   viewer: Viewer;
   meeting: {
@@ -142,6 +156,14 @@ export interface MeetingView {
   vote: VoteView | null;
   /** Every closed or cancelled vote, newest first. */
   voteHistory: VoteSummary[];
+  motions: {
+    /** On the floor: the main motion first, the immediately pending question last. */
+    pending: MotionView[];
+    /** Decided or dropped, newest first. */
+    recent: MotionView[];
+    /** The step a take-back would undo. */
+    lastStep: { step: number; label: string } | null;
+  };
   /** Members only: their own place in things. */
   me: {
     person: PersonRef;
@@ -172,6 +194,8 @@ export interface MeetingView {
     /** Finished entries on the current item, newest first, for requeueing. */
     history: EntryView[];
     elmoNames: string[];
+    /** Motion steps that are in order now, for the recording screen. */
+    motionOptions: MotionOption[];
   } | null;
 }
 
@@ -294,6 +318,24 @@ export function viewFor(
     .reverse()
     .map(summary);
 
+  const book = state.motions;
+  const motionView = (id: Id): MotionView[] => {
+    const m = book.byId[id];
+    return m ? [{ ...m, label: motionLabel(m) }] : [];
+  };
+  const last = book.steps.at(-1);
+  const motions: MeetingView["motions"] = {
+    pending: book.pending.flatMap(motionView),
+    recent: book.order
+      .filter((id) => book.byId[id]?.status === "done")
+      .reverse()
+      .slice(0, RECENT_MOTIONS)
+      .flatMap(motionView),
+    lastStep: last
+      ? { step: book.steps.length, label: stepLabel(book, last) }
+      : null,
+  };
+
   let me: MeetingView["me"] = null;
   const self =
     viewer.kind === "member" ? state.participants[viewer.participantId] : null;
@@ -360,6 +402,7 @@ export function viewFor(
       elmoNames: item
         ? Object.keys(state.elmo[item.id] ?? {}).map((id) => person(id).name)
         : [],
+      motionOptions: motionOptions(state),
     };
   }
 
@@ -382,6 +425,7 @@ export function viewFor(
     decks: state.deckOrder.flatMap((id) => state.decks[id] ?? []),
     vote,
     voteHistory,
+    motions,
     me,
     officer,
   };

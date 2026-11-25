@@ -1,5 +1,6 @@
 import { startClock, stopClock, stoppedClock } from "./clock.ts";
 import type { MeetingEvent, SecretBallot } from "./events.ts";
+import { emptyMotionBook, reduceMotions } from "./motions.ts";
 import {
   DEFAULT_CONFIG,
   type HandCount,
@@ -32,6 +33,7 @@ export function emptyMeeting(id: Id, title: string, at: Millis): MeetingState {
     votes: {},
     decks: {},
     deckOrder: [],
+    motions: emptyMotionBook(),
     display: {
       layout: "standard",
       message: "",
@@ -79,6 +81,16 @@ function applyEvent(s: MeetingState, e: MeetingEvent): MeetingState {
   switch (e.type) {
     case "meeting.created":
       return s;
+    case "motion.made":
+    case "motion.seconded":
+    case "motion.dropped":
+    case "motion.put":
+    case "motion.decided":
+    case "motion.edited":
+    case "motion.undone": {
+      const motions = reduceMotions(s.motions, e);
+      return motions === s.motions ? s : { ...s, motions };
+    }
     case "meeting.renamed":
       return { ...s, title: e.title };
     case "meeting.configured":

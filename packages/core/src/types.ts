@@ -5,6 +5,7 @@
  * outside the state entirely: see `Ephemeral` in `stack.ts`.)
  */
 
+import type { MotionBook } from "./motions.ts";
 import type { DeckInfo, Presentation } from "./slides.ts";
 
 export type Id = string;
@@ -391,6 +392,8 @@ export interface MeetingState {
   /** Slide decks, by id, and their upload order. */
   decks: Record<Id, DeckInfo>;
   deckOrder: Id[];
+  /** Robert's Rules motions: what's pending and what was decided. */
+  motions: MotionBook;
   display: DisplayState;
 }
 

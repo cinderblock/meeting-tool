@@ -3,6 +3,7 @@ export * from "./commands.ts";
 export * from "./decide.ts";
 export * from "./engine.ts";
 export * from "./events.ts";
+export * from "./motions.ts";
 export * from "./protocol.ts";
 export * from "./reduce.ts";
 export * from "./slides.ts";

@@ -6,7 +6,8 @@ results posted to Slack.
 
 **Status:** the speaking stack, agenda, timers, yes/no votes and slides work. Slides are
 PowerPoint decks with their transitions and animation builds, PDFs and pictures, stepped
-from the officer console or a presenter's phone. Ranked choice,
+from the officer console or a presenter's phone. Robert's Rules motions (precedence,
+amendments, take-back) are in the core, with no screen yet. Ranked choice,
 roster import and the desktop shell are still to come. The plan, decisions and open questions are in
 [`plans/meeting-tool.md`](plans/meeting-tool.md). Read it before starting a session.
 
@@ -188,6 +189,12 @@ apps/web        React + Vite: display, member, chair and host pages
   interrupts come first, then the chair's explicit, visible "move to next", then the
   progressive tiers configured for the meeting, then request time. Every surface
   shows _why_ each person is where they are.
+- **Robert's Rules motions are rules as data** (`packages/core/src/motions.ts`). One
+  function says whether a motion is in order, and the same answer drives the steps a
+  recording screen offers, so a button can't offer what the engine would refuse. Each
+  step can be taken back; the take-back is itself logged. A motion can name the app
+  vote that decided it. This is what the live meeting tracker
+  ([`plans/live-meeting-tracker.md`](plans/live-meeting-tracker.md)) records.
 
 ### Security model, briefly
 

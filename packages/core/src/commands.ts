@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import { DECISION_METHODS, MOTION_KINDS } from "./motions.ts";
 import { INTERRUPT_KINDS } from "./types.ts";
 
 /**
@@ -249,6 +250,42 @@ export const CommandSchema = v.variant("type", [
   cmd("presentation.trigger", { shape: id }),
   cmd("presentation.stop", {}),
 
+  /**
+   * Robert's Rules motions, as recorded by whoever keeps the meeting's record
+   * (by hand, or confirming what the tracker heard). See `motions.ts`.
+   */
+  cmd("motion.make", {
+    kind: v.picklist(MOTION_KINDS),
+    /** The words as moved; required for a main motion or an amendment. */
+    text: v.optional(text(4000)),
+    /** An amendment only: what it amends would then read. */
+    newText: v.optional(text(4000)),
+    /** Who moved it, as said in the meeting. */
+    mover: v.optional(text(80)),
+  }),
+  cmd("motion.second", { motionId: id }),
+  cmd("motion.drop", {
+    motionId: id,
+    outcome: v.picklist(["not_seconded", "withdrawn", "ruled_out"]),
+    note: v.optional(text(500)),
+  }),
+  cmd("motion.put", { motionId: id }),
+  cmd("motion.decide", {
+    motionId: id,
+    outcome: v.picklist(["adopted", "lost"]),
+    /** Defaults to a voice vote, or the chair's ruling where there's no vote. */
+    method: v.optional(v.picklist(DECISION_METHODS)),
+    /** A closed vote in this app that decided it. */
+    voteId: v.optional(id),
+  }),
+  cmd("motion.edit", {
+    motionId: id,
+    text: v.optional(text(4000)),
+    newText: v.optional(text(4000)),
+  }),
+  /** Takes back the latest motion step; `step` is its number, to catch races. */
+  cmd("motion.undo", { step: index }),
+
   cmd("display.set", {
     changes: v.strictObject({
       layout: v.optional(
@@ -336,4 +373,11 @@ export const PERMISSIONS: Record<CommandType, "chair" | "officer" | "member"> =
     "presentation.goto": "member",
     "presentation.trigger": "member",
     "presentation.stop": "officer",
+    "motion.make": "officer",
+    "motion.second": "officer",
+    "motion.drop": "officer",
+    "motion.put": "officer",
+    "motion.decide": "officer",
+    "motion.edit": "officer",
+    "motion.undo": "officer",
   };

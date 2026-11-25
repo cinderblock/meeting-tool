@@ -57,6 +57,15 @@ export class Harness {
     ];
   }
 
+  /** An independent copy, to try commands without touching this one. */
+  fork(): Harness {
+    const copy = Object.assign(Object.create(Harness.prototype), this);
+    copy.log = [...this.log];
+    copy.secretBallots = [...this.secretBallots];
+    copy.ephemeral = { selfPriority: new Set(this.ephemeral.selfPriority) };
+    return copy;
+  }
+
   tick(ms: number) {
     this.now += ms;
     return this;

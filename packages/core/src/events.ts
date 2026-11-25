@@ -1,3 +1,4 @@
+import type { MotionEventBody } from "./motions.ts";
 import type { DeckInfo } from "./slides.ts";
 import type {
   Actor,
@@ -153,7 +154,8 @@ export type EventBody =
   | { type: "presentation.started"; deckId: Id; slide: number; step: number }
   | { type: "presentation.moved"; slide: number; step: number }
   | { type: "presentation.triggered"; shape: string }
-  | { type: "presentation.stopped" };
+  | { type: "presentation.stopped" }
+  | MotionEventBody;
 
 export type EventType = EventBody["type"];
 

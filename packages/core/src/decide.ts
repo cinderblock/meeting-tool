@@ -1,5 +1,7 @@
 import { PERMISSIONS, type Command } from "./commands.ts";
 import type { EventBody, MeetingEvent, SecretBallot } from "./events.ts";
+import { decideMotion } from "./motions.ts";
+import { Refusal, refuse } from "./refusal.ts";
 import {
   firstSlide,
   nextPosition,
@@ -28,11 +30,6 @@ export interface DecideContext {
 export type Decision =
   | { ok: true; events: MeetingEvent[]; secretBallots: SecretBallot[] }
   | { ok: false; error: string };
-
-class Refusal extends Error {}
-const refuse = (message: string): never => {
-  throw new Refusal(message);
-};
 
 /**
  * Validates a command against the current state and the actor's authority,
@@ -631,5 +628,14 @@ function decideBodies(
     case "presentation.stop":
       if (!s.display.presentation) refuse("Nothing is being presented.");
       return [{ type: "presentation.stopped" }];
+
+    case "motion.make":
+    case "motion.second":
+    case "motion.drop":
+    case "motion.put":
+    case "motion.decide":
+    case "motion.edit":
+    case "motion.undo":
+      return decideMotion(s, c, ctx.newId);
   }
 }
