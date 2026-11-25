@@ -267,7 +267,7 @@ const run = async (command: unknown) => {
 async function check(
   path: string,
   [width, height]: readonly [number, number],
-  token: { officer?: string; member?: string } = {},
+  token: { officer?: string; member?: string; consoleMode?: string } = {},
   ready = "main, .display",
 ): Promise<{ issues: LayoutIssue[]; page: Page; browser: Browser }> {
   // A browser per check: bun test kills child processes when a test fails,
@@ -278,6 +278,8 @@ async function check(
   await page.addInitScript((t) => {
     if (t.officer) localStorage.setItem("meeting.officerToken", t.officer);
     if (t.member) localStorage.setItem("meeting.memberToken", t.member);
+    if (t.consoleMode)
+      localStorage.setItem("meeting.consoleMode", t.consoleMode);
   }, token);
   await page.goto(`${base}${path}`);
   await page.waitForSelector(ready);
@@ -404,6 +406,90 @@ describe("the officer console", () => {
         { officer: chairToken },
         ".chair-grid",
       );
+  });
+});
+
+describe("motions on the officer console", () => {
+  test("a main motion with two amendments and the previous question", async () => {
+    const make = async (kind: string, extra: object = {}) => {
+      const count = chair.view!.motions.pending.length + 1;
+      await run({ type: "motion.make", kind, mover: NAMES[1], ...extra });
+      await chair.until((v) => v.motions.pending.length === count);
+      const top = chair.view!.motions.pending.at(-1)!;
+      if (top.status === "awaiting_second") {
+        await run({ type: "motion.second", motionId: top.id });
+        await chair.until(
+          (v) => v.motions.pending.at(-1)!.status === "pending",
+        );
+      }
+    };
+    await make("main", { text: LONG_QUESTION.slice(0, 900) });
+    await make("amend", {
+      text: `Strike ${LONG_QUESTION.slice(0, 200)} and insert ${LONG_QUESTION.slice(0, 200)}`,
+      newText: LONG_QUESTION.slice(0, 900),
+    });
+    await make("amend", { text: LONG_QUESTION.slice(0, 400) });
+    await make("previous_question");
+    for (const size of VIEWPORTS.chair) {
+      await expectFits(
+        "chair-motions",
+        "/chair",
+        size,
+        { officer: chairToken },
+        ".chair-grid",
+      );
+      await expectFits(
+        "clerk-view",
+        "/chair",
+        size,
+        { officer: chairToken, consoleMode: "motions" },
+        ".clerk-grid",
+      );
+    }
+  });
+});
+
+describe("recording motions in the clerk view", () => {
+  test("by keyboard: move, second, adopt, take back", async () => {
+    const main = chair.view!.motions.pending[0];
+    if (main)
+      await run({
+        type: "motion.drop",
+        motionId: main.id,
+        outcome: "withdrawn",
+      });
+    await chair.until((v) => v.motions.pending.length === 0);
+    const browser = await launch();
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1280, height: 800 },
+      });
+      page.setDefaultTimeout(15_000);
+      await page.addInitScript((t) => {
+        localStorage.setItem("meeting.officerToken", t);
+        localStorage.setItem("meeting.consoleMode", "motions");
+      }, chairToken);
+      await page.goto(`${base}/chair`);
+      await page.getByText("Nothing is pending.").waitFor();
+      await page.keyboard.press("m");
+      await page.getByLabel("The motion, as moved").fill("Buy a banner");
+      await page.keyboard.press("Control+Enter");
+      await chair.until(
+        (v) => v.motions.pending.at(-1)?.status === "awaiting_second",
+      );
+      await page.getByRole("button", { name: /Seconded/ }).waitFor();
+      await page.keyboard.press("s");
+      await chair.until((v) => v.motions.pending.at(-1)?.status === "pending");
+      await page.getByRole("button", { name: /Adopted/ }).waitFor();
+      await page.keyboard.press("a");
+      await chair.until((v) => v.motions.recent[0]?.outcome === "adopted");
+      await page.getByText("Nothing is pending.").waitFor();
+      await page.keyboard.press("z");
+      await chair.until((v) => v.motions.pending.length === 1);
+      expect(chair.view!.motions.pending[0]!.text).toBe("Buy a banner");
+    } finally {
+      await browser.close();
+    }
   });
 });
 

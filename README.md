@@ -7,7 +7,8 @@ results posted to Slack.
 **Status:** the speaking stack, agenda, timers, yes/no votes and slides work. Slides are
 PowerPoint decks with their transitions and animation builds, PDFs and pictures, stepped
 from the officer console or a presenter's phone. Robert's Rules motions (precedence,
-amendments, take-back) are in the core, with no screen yet. Ranked choice,
+amendments, take-back) are recorded from the officer console, or from its Motions-only
+clerk view with keyboard shortcuts. Ranked choice,
 roster import and the desktop shell are still to come. The plan, decisions and open questions are in
 [`plans/meeting-tool.md`](plans/meeting-tool.md). Read it before starting a session.
 

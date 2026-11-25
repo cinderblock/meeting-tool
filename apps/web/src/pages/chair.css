@@ -80,3 +80,83 @@
 .tier-list li {
   padding: 0.35rem 0;
 }
+
+/* Motions: the pending ladder, the steps in order now, and the clerk view. */
+.clerk-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .clerk-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.motion-ladder {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.motion-row {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.6rem;
+  min-width: 0;
+}
+
+.motion-row.top {
+  border: 2px solid var(--accent);
+}
+
+.motion-text {
+  overflow-wrap: anywhere;
+}
+
+.motion-steps,
+.motion-makes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.motion-steps button,
+.motion-makes button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.motion-make-form {
+  border-top: 1px solid var(--border);
+  padding-top: 0.6rem;
+}
+
+.motion-recent li {
+  overflow-wrap: anywhere;
+}
+
+.motions-big .motion-steps button {
+  font-size: 1.15rem;
+  min-height: 3.2rem;
+  padding-inline: 1rem;
+}
+
+.motions-big .motion-makes button {
+  min-height: 2.6rem;
+}
+
+.key {
+  font: inherit;
+  font-size: 0.75em;
+  font-weight: 700;
+  min-width: 1.4em;
+  padding: 0.05em 0.3em;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  opacity: 0.7;
+  text-align: center;
+}

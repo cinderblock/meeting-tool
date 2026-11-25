@@ -33,6 +33,12 @@ import {
 import { ScrollHome } from "../components/ScrollHome.tsx";
 import { VoteHistory, VotePanel } from "./VotePanel.tsx";
 import { SlidesPanel } from "./SlidesPanel.tsx";
+import {
+  ConsoleModeSwitch,
+  MotionsPanel,
+  useConsoleMode,
+  type ConsoleMode,
+} from "./MotionsPanel.tsx";
 
 /** The officers' console: runs the agenda, the floor, timers and the display. */
 export function Chair() {
@@ -40,6 +46,7 @@ export function Chair() {
   const { conn, view, viewer, status, tokenRejected, revoked } =
     useConnection(token);
   const [toast, showToast] = useToast();
+  const [mode, setMode] = useConsoleMode();
   useLayoutWatch(conn, "chair");
 
   if (CLOUD && (!token || tokenRejected || revoked)) {
@@ -88,22 +95,49 @@ export function Chair() {
     return result.ok;
   };
   const isChair = viewer.role === "chair";
+  const header = (
+    <ChairHeader
+      view={view}
+      conn={conn}
+      run={run}
+      isChair={isChair}
+      online={status === "open"}
+      mode={mode}
+      onMode={setMode}
+    />
+  );
+
+  if (mode === "motions") {
+    const item = view.agenda.find((i) => i.id === view.currentItemId);
+    return (
+      <main className="page-wide">
+        {header}
+        <div className="clerk-grid">
+          <div className="chair-col">
+            <p className="muted" style={{ margin: 0 }}>
+              {item ? item.title : "No agenda item is active."}
+            </p>
+            <MotionsPanel view={view} run={run} keys />
+          </div>
+          <div className="chair-col">
+            <VotePanel view={view} run={run} />
+          </div>
+        </div>
+        {toast}
+      </main>
+    );
+  }
 
   return (
     <main className="page-wide">
-      <ChairHeader
-        view={view}
-        conn={conn}
-        run={run}
-        isChair={isChair}
-        online={status === "open"}
-      />
+      {header}
       <div className="chair-grid">
         <div className="chair-col">
           <AgendaPanel view={view} conn={conn} run={run} isChair={isChair} />
         </div>
         <div className="chair-col chair-floor">
           <VotePanel view={view} run={run} />
+          <MotionsPanel view={view} run={run} />
           <FloorPanel view={view} conn={conn} run={run} />
         </div>
         <div className="chair-col">
@@ -129,12 +163,16 @@ function ChairHeader({
   run,
   isChair,
   online,
+  mode,
+  onMode,
 }: {
   view: MeetingView;
   conn: Connection;
   run: Run;
   isChair: boolean;
   online: boolean;
+  mode: ConsoleMode;
+  onMode: (m: ConsoleMode) => void;
 }) {
   const now = useNow(conn, 1000);
   const phase = view.meeting.phase;
@@ -153,6 +191,7 @@ function ChairHeader({
         </span>
       )}
       <span className="spacer" />
+      <ConsoleModeSwitch mode={mode} onChange={onMode} />
       {phase === "not_started" && isChair && (
         <button
           className="btn-primary"

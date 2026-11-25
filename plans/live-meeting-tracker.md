@@ -1,9 +1,11 @@
 # Live meeting tracker: meeting audio → transcript → AI → live flowcharts
 
 **Plan path:** `plans/live-meeting-tracker.md` (in meeting-tool)
-**Status (2026-11-24):** the motion engine is built (`8a59f8e`). Next: manual mode
-(step 2), waiting on where its controls go (open question 3). The AI waits on test data
-and the API key.
+**Status (2026-11-24):** the motion engine (`8a59f8e`) and the manual controls are built: a
+Motions panel in the officer console and a Motions-only clerk view, switchable per
+device. Next: the pending motions on the display and member page, and the live
+flowchart page (both new surfaces, so waiting on a yes). The AI waits on test data and
+the API key.
 
 ## Goal
 
@@ -197,7 +199,7 @@ Zoom client (member) ──system audio──▶ Capture ──▶ Speech-to-tex
 - [x] Where it lives, audio route, approval timing, API spend: answered (2026-11-22)
 - [x] Manual mode first: decided (2026-11-24)
 - [x] Motion stack in core (`8a59f8e`, `packages/core/src/motions.ts`)
-- [ ] Manual mode: console panel and clerk view
+- [x] Manual mode: console panel and clerk view (`apps/web/src/pages/MotionsPanel.tsx`)
 - [ ] Manual mode: motions on the display and member page; live flowchart page
 - [ ] Import a past meeting's transcript
 - [ ] Test data with motions, labelled
