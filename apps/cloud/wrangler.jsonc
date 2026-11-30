@@ -71,8 +71,7 @@
         {
           "binding": "DB",
           "database_name": "meeting-cloud",
-          // Set from `wrangler d1 create meeting-cloud` on that account.
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "923233fa-486c-4389-9169-ea956788381a",
           "migrations_dir": "migrations",
         },
       ],

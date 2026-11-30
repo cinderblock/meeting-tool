@@ -59,18 +59,21 @@ desk hands out.
 3. [x] Tests: the smoke test registers passkeys with a virtual authenticator in headless
        Chrome (55 checks); `apps/server/test/checkin.test.ts`. Full `bun test`, layout
        and slides e2e pass.
-4. [~] Deploy to the SVDSA Test Account (current). The `svdsa-test` env is in
-   `wrangler.jsonc` (Worker `meeting`, https://meeting.cameron-test-svdsa.workers.dev);
-   `wrangler deploy --dry-run --env svdsa-test` builds (531 KiB gzipped). Each step
-   below waits for the user's yes:
-   1. [ ] User: enable R2 on the SVDSA Test Account (dashboard).
-   2. [ ] `wrangler d1 create meeting-cloud` there; its id into `wrangler.jsonc`.
-   3. [ ] `wrangler r2 bucket create meeting-decks` there.
-   4. [ ] `wrangler secret put BETTER_AUTH_SECRET --env svdsa-test` (random, never printed).
-   5. [ ] `wrangler d1 migrations apply meeting-cloud --remote --env svdsa-test`, then
-          `wrangler deploy --env svdsa-test`.
-   6. [ ] `bun run invite -- --env svdsa-test --name "<the user's name>"`: the first
-          chair's registration link, for the user.
+4. [x] Deployed to the SVDSA Test Account, 2026-11-29 10:12 PM PST (2026-11-30 06:12Z),
+       with the user's yes for each step: https://meeting.cameron-test-svdsa.workers.dev
+       (Worker `meeting`, version `39d70bf7-be07-4bce-98d3-dbe097648d88`).
+   1. [x] User enabled R2.
+   2. [x] D1 `meeting-cloud` (`923233fa-486c-4389-9169-ea956788381a`, WNAM).
+   3. [x] R2 bucket `meeting-decks`.
+   4. [x] `BETTER_AUTH_SECRET` (random, never printed).
+   5. [x] `0000_init.sql` applied remotely; `wrangler deploy --env svdsa-test`.
+   6. [x] The user's registration link (Cameron Tacklind), valid until
+          2026-12-06 10:12 PM PST.
+5. [ ] The user registers a passkey and tries it with officers.
+
+To redeploy: `bun run build` at the root, then in `apps/cloud`
+`bunx wrangler d1 migrations apply meeting-cloud --remote --env svdsa-test` and
+`bunx wrangler deploy --env svdsa-test`.
 
 ## Findings
 
@@ -97,8 +100,6 @@ desk hands out.
 
 ## Open questions
 
-1. Deploy from CI (needs the public GitHub repo, meeting-tool question 11) or with
-   `wrangler deploy` from here for the test? _Recommendation: `wrangler deploy` for the
-   test, Workers Builds once the repo exists._
-2. The Worker's name sets the hostname: `meeting` gives
-   `meeting.cameron-test-svdsa.workers.dev`. _Recommendation: `meeting`._
+1. ~~Deploy from CI or wrangler?~~ Answered: `wrangler deploy` from here for the test
+   (user, 2026-11-29); Workers Builds once the public repo exists (meeting-tool Q11).
+2. ~~Worker name~~ Answered: `meeting` (user, 2026-11-29: "meeting is fine").
