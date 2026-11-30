@@ -679,8 +679,11 @@ here officers are chair or facilitator, and any officer enters hand counts).
    (reasons in the reply of that date, and under Architecture above). If Rust, the
    server moves into the Tauri process and the headless box runs a Tauri-less Rust
    binary; the web clients keep TS types generated from Rust (ts-rs or specta).
-9. **First quick-tunnel run**: starting one publishes the app at a random public URL.
-   Fine to do from the host console whenever you want to try it.
+9. **First quick-tunnel run**: user, 2026-11-29: "sure". Run 2026-11-29 10:15 PM PST
+   from a throwaway data folder on port 7795: connected, `/join` served over the
+   `trycloudflare.com` address. The managed-download step failed (`EPROTO: The TLS
+   handshake failed`), so it used the installed cloudflared 2026.11.2. Phone test with
+   the user pending.
 10. ~~Desktop shell~~ Answered 2026-10-25: "Use Electrobun if we want a gui. bun if it's
     headless. no tauri since we're not running any rust." Original: (asked 2026-10-24 after the user's "tauri is wrapping binary? what
     happened to Bun?"): Bun stays the whole server either way; the question is only what
@@ -697,8 +700,10 @@ here officers are chair or facilitator, and any officer enters hand counts).
     Electrobun can't cross-compile them. Either a GitHub repo with Actions runners per
     OS (creating the repo is outward-facing, so it needs your go-ahead: which account,
     private?), or build on a Mac you have. User, 2026-11-22: "we should be able to build
-    in public". A public repo's standard runners (macOS included) are free. Still
-    needed: a yes to create it, the owner, and the repo name.
+    in public". User, 2026-11-29: "cinderblock/meeting-tool is fine for now". Created
+    public at https://github.com/cinderblock/meeting-tool and `master` pushed, after a
+    history sweep (no secrets, member data or business content; the two Drive links in
+    the plan point at private docs). No workflows yet; each push still needs a yes.
 
 Carried over from meeting-app (asked there 2026-11-22, not yet answered; mostly for the
 chapter: chair, Steering, bylaws). Quorum is question 4 above.
@@ -709,7 +714,9 @@ chapter: chair, Steering, bylaws). Quorum is question 4 above.
     within 24 hours (Art. IV §1, as amended by the
     [2026 BA for Election Compliance](https://docs.google.com/document/d/1vQkLug_FCxfNisyGFdmKAyzctg3IaCFcQwL5ttE_yXA/edit)).
     Nothing else seen requires secrecy. Still need the full current bylaws.
-13. **Ranked-choice elections**: user, 2026-11-22: "Yes" (read as: needed). The bylaws
+13. ~~Ranked-choice~~ Answered 2026-11-29: "DSA generally approves of ranked choice
+    voting. many votes are simple up/down issues that don't need it. but the tool
+    should support ranked choice". Earlier, 2026-11-22: "Yes". The bylaws
     name the methods: proportional elections (Art. VI §1, competitive and
     non-competitive) and **Condorcet** for Chair/Co-Chair (Art. VI §2, one co-chair must
     not be a man). These are asynchronous 72-hour online ballots, not in-meeting votes:
