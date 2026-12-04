@@ -103,3 +103,10 @@ To redeploy: `bun run build` at the root, then in `apps/cloud`
 1. ~~Deploy from CI or wrangler?~~ Answered: `wrangler deploy` from here for the test
    (user, 2026-11-29); Workers Builds once the public repo exists (meeting-tool Q11).
 2. ~~Worker name~~ Answered: `meeting` (user, 2026-11-29: "meeting is fine").
+3. Sign in with DSA's Auth0 (`https://dsausa.auth0.com/`) instead of passkeys? (user,
+   2026-12-04). Its discovery document is standard OIDC (code + PKCE S256, standard
+   claims only, no membership or chapter claim advertised) and has no dynamic client
+   registration, so DSA national must create a client for us. better-auth's
+   `genericOAuth` plugin takes the discovery URL. _Recommendation: yes once national
+   issues a client; ask whether they can add a membership-status claim, which would
+   also let members sign in instead of using check-in links. Keep passkeys until then._
