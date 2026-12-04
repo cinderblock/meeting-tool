@@ -682,8 +682,9 @@ here officers are chair or facilitator, and any officer enters hand counts).
 9. **First quick-tunnel run**: user, 2026-11-29: "sure". Run 2026-11-29 10:15 PM PST
    from a throwaway data folder on port 7795: connected, `/join` served over the
    `trycloudflare.com` address. The managed-download step failed (`EPROTO: The TLS
-   handshake failed`), so it used the installed cloudflared 2026.11.2. Phone test with
-   the user pending.
+   handshake failed`), so it used the installed cloudflared 2026.11.2. The phone
+   test over the tunnel was dropped (user, 2026-12-04: "aren't we hosting this on
+   cloudflare?"); phones get tested on the deployed site (`plans/cloud-host.md` step 5).
 10. ~~Desktop shell~~ Answered 2026-10-25: "Use Electrobun if we want a gui. bun if it's
     headless. no tauri since we're not running any rust." Original: (asked 2026-10-24 after the user's "tauri is wrapping binary? what
     happened to Bun?"): Bun stays the whole server either way; the question is only what
