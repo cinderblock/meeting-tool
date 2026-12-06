@@ -69,7 +69,10 @@ desk hands out.
    5. [x] `0000_init.sql` applied remotely; `wrangler deploy --env svdsa-test`.
    6. [x] The user's registration link (Cameron Tacklind), valid until
           2026-12-06 10:12 PM PST.
-5. [ ] The user registers a passkey and tries it with officers.
+   Redeployed master `1f1112d` (with motions), 2026-12-06 2:46 PM PST (22:46Z):
+   version `b691865b-b5d8-40a7-845f-129dca5d6eb2`, with the user's yes.
+5. [~] The user registered a passkey (2026-12-04). Next: the user's dry run on the live
+       site (meeting, display, check-in on an iPhone, stack, motion, vote), then officers.
 
 To redeploy: `bun run build` at the root, then in `apps/cloud`
 `bunx wrangler d1 migrations apply meeting-cloud --remote --env svdsa-test` and
