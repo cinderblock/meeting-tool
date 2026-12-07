@@ -5,7 +5,7 @@ import { DEVICE_TTL_MS, INVITE_TTL_MS } from "@meeting/accounts";
 import { accountsDb, Links, Officers } from "./accounts.ts";
 import { startServer } from "./app.ts";
 import { HostDb } from "./hostdb.ts";
-import { lanUrls } from "./net.ts";
+import { lanUrls, ProxyTrust } from "./net.ts";
 import type { WebAssets } from "./web.ts";
 
 export interface Build {
@@ -47,10 +47,17 @@ const dataOption = (build: Build) => ({
   default: process.env.MEETING_DATA ?? build.defaultData,
 });
 
+const portOption = {
+  type: "string" as const,
+  default: process.env.MEETING_PORT ?? "7790",
+};
+
 const USAGE = `Usage:
-  meeting-server [--data <dir>] [--port <n>] [--host <addr>] [--public-url <https://...>] ...
+  meeting-server [--data <dir>] [--port <n>] [--host <addr>] [--public-url <https://...>]
+                 [--trusted-proxy <addr or CIDR>]... [--insecure-lan] [--web <dir>]
   meeting-server invite [--name <name>] [--role chair|facilitator] [--device <account id>]
   meeting-server accounts
+  meeting-server health [--port <n>]
 
 Run invite and accounts with the same --data and --public-url as the server
 (or MEETING_DATA and MEETING_PUBLIC_URL). See the README.`;
@@ -60,6 +67,7 @@ export function main(build: Build) {
   const command = process.argv[2];
   if (command === "invite") return invite(build);
   if (command === "accounts") return listAccounts(build);
+  if (command === "health") return health();
   if (command === "help" || command === "--help") {
     console.log(USAGE);
     process.exit(0);
@@ -153,13 +161,44 @@ function listAccounts(build: Build) {
     console.log(`${a.id}  ${a.role ?? "(not an officer)"}  ${a.name}`);
 }
 
+/**
+ * For a container's health check: exits 0 if the server on this machine
+ * answers `/health`, 1 if not. The image has no shell or curl to do it.
+ */
+async function health() {
+  const { values } = parseArgs({
+    args: process.argv.slice(3),
+    options: { port: portOption },
+  });
+  try {
+    const res = await fetch(`http://127.0.0.1:${values.port}/health`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    process.exit(0);
+  } catch (e) {
+    console.error(`Unhealthy: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
+}
+
+/** `--trusted-proxy` entries, then `MEETING_TRUSTED_PROXIES` (comma-separated). */
+function trustedProxies(flags: string[] | undefined): string[] {
+  const fromEnv = (process.env.MEETING_TRUSTED_PROXIES ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return [...(flags ?? []), ...fromEnv];
+}
+
 function serve(build: Build) {
   const { values } = parseArgs({
     options: {
       data: dataOption(build),
       version: { type: "boolean", default: false },
-      port: { type: "string", default: process.env.MEETING_PORT ?? "7790" },
-      host: { type: "string" },
+      port: portOption,
+      host: { type: "string", default: process.env.MEETING_HOST },
+      "trusted-proxy": { type: "string", multiple: true },
       "public-url": { type: "string", default: process.env.MEETING_PUBLIC_URL },
       "insecure-lan": { type: "boolean", default: false },
       web: { type: "string" },
@@ -177,6 +216,15 @@ function serve(build: Build) {
   // local HTTPS proxy, both of which connect from this machine.
   const hostname = values.host ?? (insecureLan ? "0.0.0.0" : "127.0.0.1");
 
+  let trust: string[];
+  try {
+    trust = trustedProxies(values["trusted-proxy"]);
+    new ProxyTrust(trust);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(2);
+  }
+
   const web = build.findWeb(values.web);
   if (!web)
     console.warn(
@@ -189,6 +237,7 @@ function serve(build: Build) {
     hostname,
     publicUrl,
     insecureLan,
+    trustedProxies: trust,
     web,
     onRecoveryCode(code) {
       const lines = [
@@ -214,6 +263,7 @@ function serve(build: Build) {
     `  Host console (this machine only): http://localhost:${app.port}/host`,
   );
   if (publicUrl) console.log(`  Public: ${publicUrl}`);
+  if (trust.length) console.log(`  Trusted proxies: ${trust.join(", ")}`);
   if (insecureLan) {
     for (const url of lanUrls(app.port))
       console.log(`  On the network (plain HTTP, development only): ${url}`);

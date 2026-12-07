@@ -27,8 +27,8 @@ import {
   clientAddress,
   forwardedScheme,
   isLocalRequest,
-  isLoopback,
   lanUrls,
+  ProxyTrust,
   RateLimiter,
 } from "./net.ts";
 import { isSlackWebhook, postToSlack, voteResultMessage } from "./slack.ts";
@@ -51,6 +51,11 @@ export interface ServerOptions {
    * HTTP from another device is redirected there.
    */
   insecureLan?: boolean;
+  /**
+   * Addresses or CIDR ranges a reverse proxy connects from, besides loopback:
+   * Caddy or nginx in another container, say. See `ProxyTrust`.
+   */
+  trustedProxies?: string[];
   /** Tests: how the tunnel manager finds cloudflared and releases. */
   tunnel?: Pick<TunnelOptions, "command" | "releasesApi" | "ignorePath">;
   /** Built web app to serve. `null` serves the API only (dev, tests). */
@@ -118,6 +123,7 @@ const SlackSchema = v.strictObject({
 });
 
 export function startServer(options: ServerOptions) {
+  const trust = new ProxyTrust(options.trustedProxies);
   mkdirSync(join(options.dataDir, "meetings"), { recursive: true });
   const host = new HostDb(join(options.dataDir, "host.sqlite"));
   let port = options.port;
@@ -229,12 +235,18 @@ export function startServer(options: ServerOptions) {
     const path = url.pathname;
     const method = req.method;
     const local = isLocalRequest(req, server);
-    const ip = clientAddress(req, server);
+    const ip = clientAddress(req, server, trust);
+
+    // For container health checks and monitors: answers once the database does.
+    if (path === "/health" && method === "GET") {
+      host.getSetting("active_meeting");
+      return json({ ok: true });
+    }
 
     // HTTPS only for every device but this one. A request straight from the
-    // network (not through the tunnel or a local proxy) goes to the HTTPS
+    // network (not through the tunnel or a trusted proxy) goes to the HTTPS
     // address; one that reached a proxy over plain HTTP is sent back as HTTPS.
-    if (!isLoopback(server.requestIP(req)?.address) && !options.insecureLan) {
+    if (!trust.trusts(server.requestIP(req)?.address) && !options.insecureLan) {
       const base = httpsBase();
       if (base && method === "GET" && path !== "/ws")
         return Response.redirect(`${base}${path}${url.search}`, 308);
