@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type {
-  CloudAccount,
-  CloudLink,
-  CloudMeeting,
-  CloudOfficers,
+  AccountInfo,
+  AccountMeeting,
+  AccountMeetings,
+  IssuedLink,
+  OfficerList,
   OfficerRole,
 } from "@meeting/core";
 import {
@@ -22,17 +23,18 @@ function nextPath(): string | null {
 }
 
 /**
- * The Cloudflare host's front page: sign in with a passkey, then your meetings.
- * Each meeting links to its officer console, display and join page, and its
- * chairs invite the other officers.
+ * Sign in with a passkey, then your meetings: the Cloudflare host's front page,
+ * and the self-hosted server's account page (where the one current meeting is
+ * listed). Each meeting links to its officer console, display and join page, and
+ * its chairs invite the other officers.
  */
 export function Meetings() {
-  const [me, setMe] = useState<CloudAccount | null | undefined>(undefined);
+  const [me, setMe] = useState<AccountInfo | null | undefined>(undefined);
   const [problem, setProblem] = useState<string | null>(null);
   const [toast] = useToast();
 
   const load = () =>
-    api<CloudAccount | null>("/api/cloud/me").then(
+    api<AccountInfo | null>("/api/accounts/me").then(
       (account) => {
         const next = nextPath();
         if (account && next) location.replace(next);
@@ -40,7 +42,7 @@ export function Meetings() {
       },
       () =>
         setProblem(
-          "This page is for the hosted version. On a meeting computer, open /chair instead.",
+          "Accounts aren't set up here. Officers open /chair on the meeting computer instead.",
         ),
     );
   useEffect(() => {
@@ -95,13 +97,15 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   );
 }
 
-function MeetingList({ me }: { me: CloudAccount }) {
-  const [meetings, setMeetings] = useState<CloudMeeting[] | null>(null);
+function MeetingList({ me }: { me: AccountInfo }) {
+  const [list, setList] = useState<AccountMeetings | null>(null);
+  const meetings = list?.meetings;
+  const server = list?.host === "server";
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [deviceLink, setDeviceLink] = useState<CloudLink | null>(null);
+  const [deviceLink, setDeviceLink] = useState<IssuedLink | null>(null);
   const load = () =>
-    api<CloudMeeting[]>("/api/cloud/meetings").then(setMeetings, (err) =>
+    api<AccountMeetings>("/api/accounts/meetings").then(setList, (err) =>
       setError((err as Error).message),
     );
   useEffect(() => {
@@ -118,7 +122,9 @@ function MeetingList({ me }: { me: CloudAccount }) {
           onClick={async () => {
             try {
               setDeviceLink(
-                await api<CloudLink>("/api/cloud/me/device-link", { body: {} }),
+                await api<IssuedLink>("/api/accounts/me/device-link", {
+                  body: {},
+                }),
               );
             } catch (err) {
               setError((err as Error).message);
@@ -155,41 +161,55 @@ function MeetingList({ me }: { me: CloudAccount }) {
       {error && <p className="error">{error}</p>}
       {meetings?.length === 0 && (
         <p className="muted">
-          You don't run any meetings yet. To join one as a member, open the link
-          its chair shared.
+          {server
+            ? "Your account isn't an officer here. Ask a chair for an invite."
+            : "You don't run any meetings yet. To join one as a member, open the link its chair shared."}
         </p>
       )}
       {meetings?.map((m) => (
         <MeetingCard key={m.id} meeting={m} me={me} />
       ))}
-      <form
-        className="card stack-v"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            await api("/api/cloud/meetings", { body: { title } });
-            setTitle("");
-            await load();
-          } catch (err) {
-            setError((err as Error).message);
-          }
-        }}
-      >
-        <label>
-          New meeting
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="General meeting, November"
-            maxLength={80}
-            required
-          />
-        </label>
-        <button className="btn-primary">Create meeting</button>
-        <p className="small faint" style={{ margin: 0 }}>
-          You'll be its chair.
-        </p>
-      </form>
+      {list && (!server || meetings?.some((m) => m.role === "chair")) && (
+        <form
+          className="card stack-v"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (
+              server &&
+              !confirmTwice(
+                "Start a new meeting? It replaces the current one, and members will need to join again.",
+              )
+            )
+              return;
+            try {
+              await api("/api/accounts/meetings", { body: { title } });
+              setTitle("");
+              await load();
+            } catch (err) {
+              setError((err as Error).message);
+            }
+          }}
+        >
+          <label>
+            {server ? "Start the next meeting" : "New meeting"}
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="General meeting, November"
+              maxLength={80}
+              required
+            />
+          </label>
+          <button className="btn-primary">
+            {server ? "Start new meeting" : "Create meeting"}
+          </button>
+          <p className="small faint" style={{ margin: 0 }}>
+            {server
+              ? "The current meeting's record is kept. Officers stay."
+              : "You'll be its chair."}
+          </p>
+        </form>
+      )}
     </>
   );
 }
@@ -198,10 +218,10 @@ function MeetingCard({
   meeting,
   me,
 }: {
-  meeting: CloudMeeting;
-  me: CloudAccount;
+  meeting: AccountMeeting;
+  me: AccountInfo;
 }) {
-  const base = `/m/${meeting.id}`;
+  const base = meeting.base;
   const joinUrl = `${location.origin}${base}/join`;
   return (
     <section className="card stack-v">
@@ -230,7 +250,9 @@ function MeetingCard({
       <span className="small muted">
         Members join at <code>{joinUrl}</code>
       </span>
-      {meeting.role === "chair" && <Officers meetingId={meeting.id} me={me} />}
+      {meeting.role === "chair" && (
+        <Officers path={meeting.officersPath} me={me} />
+      )}
     </section>
   );
 }
@@ -243,20 +265,19 @@ const roleName = (role: OfficerRole) =>
   role === "chair" ? "Chair" : "Facilitator";
 
 /** Who may open this meeting's officer console, and invites still open. */
-function Officers({ meetingId, me }: { meetingId: string; me: CloudAccount }) {
-  const [data, setData] = useState<CloudOfficers | null>(null);
+function Officers({ path, me }: { path: string; me: AccountInfo }) {
+  const [data, setData] = useState<OfficerList | null>(null);
   const [name, setName] = useState("");
   const [role, setRole] = useState<OfficerRole>("facilitator");
-  const [invite, setInvite] = useState<(CloudLink & { name: string }) | null>(
+  const [invite, setInvite] = useState<(IssuedLink & { name: string }) | null>(
     null,
   );
   const [error, setError] = useState<string | null>(null);
-  const path = `/api/cloud/meetings/${meetingId}`;
   const call = async (sub: string, method: string, body?: unknown) => {
     setError(null);
     try {
       setData(
-        await api<CloudOfficers>(`${path}/${sub}`, {
+        await api<OfficerList>(`${path}/${sub}`, {
           method,
           body,
         }),
@@ -342,7 +363,7 @@ function Officers({ meetingId, me }: { meetingId: string; me: CloudAccount }) {
             e.preventDefault();
             setError(null);
             try {
-              const link = await api<CloudLink>(`${path}/invites`, {
+              const link = await api<IssuedLink>(`${path}/invites`, {
                 body: { name: name.trim(), role },
               });
               setInvite({ ...link, name: name.trim() });

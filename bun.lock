@@ -15,6 +15,7 @@
       "name": "@meeting/cloud",
       "dependencies": {
         "@better-auth/passkey": "^1.7.27",
+        "@meeting/accounts": "workspace:*",
         "@meeting/core": "workspace:*",
         "@meeting/slideshow": "workspace:*",
         "better-auth": "^1.7.27",
@@ -63,6 +64,16 @@
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.1.2",
         "vite": "^8.3.5",
+      },
+    },
+    "packages/accounts": {
+      "name": "@meeting/accounts",
+      "dependencies": {
+        "@better-auth/passkey": "^1.7.27",
+        "@meeting/core": "workspace:*",
+        "better-auth": "^1.7.27",
+        "drizzle-orm": "^0.45.4",
+        "valibot": "^1.5.0",
       },
     },
     "packages/core": {
@@ -353,6 +364,8 @@
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.9", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.0.3", "@jridgewell/sourcemap-codec": "^1.4.10" } }, "sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ=="],
 
     "@levischuck/tiny-cbor": ["@levischuck/tiny-cbor@0.2.11", "", {}, "sha512-llBRm4dT4Z89aRsm6u2oEZ8tfwL/2l6BwpZ7JcyieouniDECM5AqNgr/y08zalEIvW3RSK4upYyybDcmjXqAow=="],
+
+    "@meeting/accounts": ["@meeting/accounts@workspace:packages/accounts"],
 
     "@meeting/cloud": ["@meeting/cloud@workspace:apps/cloud"],
 

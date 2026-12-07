@@ -1,23 +1,18 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { OfficerRole } from "@meeting/core";
+import { registrationUrl, type LinkStore } from "@meeting/accounts";
 import * as schema from "./db/schema.ts";
 import { hashSecret, newId, newToken } from "./tokens.ts";
 
 /**
  * Registration links (see `registrationLink` in the schema): issuing, checking and
  * using them. The token travels in the link's fragment (`/register#<token>`), so it
- * never reaches a server log.
+ * never reaches a server log. Here an invite may grant a role in one meeting.
  */
 
 export type Db = DrizzleD1Database<typeof schema>;
 export type LinkRow = typeof schema.registrationLink.$inferSelect;
-
-export const INVITE_TTL_MS = 7 * 24 * 60 * 60_000;
-export const DEVICE_TTL_MS = 15 * 60_000;
-
-/** better-auth needs an email per user; accounts here have none, so it's a reserved, unroutable one. */
-export const placeholderEmail = (userId: string) => `${userId}@users.invalid`;
 
 export interface NewLink {
   kind: "invite" | "device";
@@ -52,21 +47,19 @@ export async function issueLink(
   return { id, url: registrationUrl(origin, token), expiresAt };
 }
 
-export const registrationUrl = (origin: string, token: string) =>
-  `${origin}/register#${token}`;
+const isOpen = async (token: string) =>
+  and(
+    eq(schema.registrationLink.tokenHash, await hashSecret(token)),
+    isNull(schema.registrationLink.usedAt),
+    gt(schema.registrationLink.expiresAt, new Date()),
+  );
 
 /** The link if it's unused and unexpired; otherwise null. Doesn't use it up. */
 export async function openLink(db: Db, token: string): Promise<LinkRow | null> {
   const rows = await db
     .select()
     .from(schema.registrationLink)
-    .where(
-      and(
-        eq(schema.registrationLink.tokenHash, await hashSecret(token)),
-        isNull(schema.registrationLink.usedAt),
-        gt(schema.registrationLink.expiresAt, new Date()),
-      ),
-    )
+    .where(await isOpen(token))
     .limit(1);
   return rows[0] ?? null;
 }
@@ -83,13 +76,7 @@ export async function useLink(
   const rows = await db
     .update(schema.registrationLink)
     .set({ usedAt: new Date(), usedBy })
-    .where(
-      and(
-        eq(schema.registrationLink.tokenHash, await hashSecret(token)),
-        isNull(schema.registrationLink.usedAt),
-        gt(schema.registrationLink.expiresAt, new Date()),
-      ),
-    )
+    .where(await isOpen(token))
     .returning();
   return rows[0] ?? null;
 }
@@ -111,3 +98,18 @@ export async function applyGrant(db: Db, link: LinkRow, userId: string) {
       set: { role: link.role },
     });
 }
+
+/** The links above, as the shared passkey setup uses them. */
+export const linkStore = (db: Db): LinkStore<LinkRow> => ({
+  open: (token) => openLink(db, token),
+  use: (token, usedBy) => useLink(db, token, usedBy),
+  applyGrant: (link, userId) => applyGrant(db, link, userId),
+  async accountName(userId) {
+    const [account] = await db
+      .select({ name: schema.user.name })
+      .from(schema.user)
+      .where(eq(schema.user.id, userId))
+      .limit(1);
+    return account?.name ?? null;
+  },
+});

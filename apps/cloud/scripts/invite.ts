@@ -14,7 +14,11 @@
 import { spawnSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import wrangler from "../wrangler.jsonc";
-import { DEVICE_TTL_MS, INVITE_TTL_MS, registrationUrl } from "../src/links.ts";
+import {
+  DEVICE_TTL_MS,
+  INVITE_TTL_MS,
+  registrationUrl,
+} from "@meeting/accounts";
 import { hashSecret, newId, newToken } from "../src/tokens.ts";
 
 const { values } = parseArgs({

@@ -1,0 +1,17 @@
+{
+  "name": "@meeting/accounts",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/auth-schema.ts"
+  },
+  "dependencies": {
+    "@better-auth/passkey": "^1.7.27",
+    "@meeting/core": "workspace:*",
+    "better-auth": "^1.7.27",
+    "drizzle-orm": "^0.45.4",
+    "valibot": "^1.5.0"
+  }
+}

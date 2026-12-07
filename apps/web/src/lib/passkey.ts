@@ -1,4 +1,4 @@
-// Passkeys on the Cloudflare host: better-auth's passkey endpoints, driven with
+// Passkeys, on either host: better-auth's passkey endpoints, driven with
 // SimpleWebAuthn in the browser. Accounts have nothing else: no password, no email.
 import {
   startAuthentication,
@@ -40,7 +40,7 @@ function explain(err: unknown): Error {
  */
 export async function registerPasskey(token: string, name?: string) {
   // By POST to the worker, which hands it to better-auth: never in a URL.
-  const options = await fetch("/api/cloud/links/passkey-options", {
+  const options = await fetch("/api/accounts/links/passkey-options", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ token, name }),

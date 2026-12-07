@@ -181,31 +181,46 @@ export interface HostInfo {
 export type ApiError = { error: string };
 
 /**
- * The Cloudflare host only (`apps/cloud`): accounts and many meetings. Each
- * meeting's pages live under `/m/<id>/`, with the same API and socket as the
- * server's beneath that prefix.
+ * Passkey accounts, on either host (`/api/accounts/...`). The Cloudflare host
+ * (`apps/cloud`) has many meetings, each under `/m/<id>/` with the same API and
+ * socket as the server's beneath that prefix, and officers per meeting. The
+ * server runs one meeting at a time at its root, and its officers run all of them.
  */
-export interface CloudAccount {
+export interface AccountInfo {
   id: Id;
   name: string;
 }
 
-export interface CloudMeeting {
+export interface AccountMeeting {
   id: Id;
   title: string;
   createdAt: Millis;
   /** Your role in it. */
   role: OfficerRole;
+  /** Where its pages live: `/m/<id>` on the Cloudflare host, `` on the server. */
+  base: string;
+  /** Its officers and invites are at `${officersPath}/officers` and `/invites`. */
+  officersPath: string;
 }
 
-export interface CloudOfficer {
+/** Your meetings, and how new ones are made on this host. */
+export interface AccountMeetings {
+  meetings: AccountMeeting[];
+  /**
+   * `cloud`: any account makes a meeting and is its chair. `server`: a chair
+   * starts the next meeting, which replaces the current one; officers stay.
+   */
+  host: "cloud" | "server";
+}
+
+export interface OfficerInfo {
   userId: Id;
   name: string;
   role: OfficerRole;
 }
 
 /** An officer invite not yet used: a registration link that grants a role. */
-export interface CloudInvite {
+export interface OfficerInvite {
   id: Id;
   name: string | null;
   role: OfficerRole;
@@ -213,13 +228,13 @@ export interface CloudInvite {
 }
 
 /** The officers page: who runs the meeting, and invites still open. */
-export interface CloudOfficers {
-  officers: CloudOfficer[];
-  invites: CloudInvite[];
+export interface OfficerList {
+  officers: OfficerInfo[];
+  invites: OfficerInvite[];
 }
 
 /** A new registration link, shown once: only its hash is stored. */
-export interface CloudLink {
+export interface IssuedLink {
   url: string;
   expiresAt: Millis;
 }
@@ -227,13 +242,14 @@ export interface CloudLink {
 /**
  * What a registration link is for, shown before the person makes a passkey.
  * `invite` creates an account (or is accepted by the signed-in one) and may make it
- * an officer of a meeting; `device` adds a passkey to an existing account.
+ * an officer; `device` adds a passkey to an existing account.
  */
-export interface CloudLinkInfo {
+export interface RegistrationLinkInfo {
   kind: "invite" | "device";
   /** The name the issuer gave, or the account's name for `device`. */
   name: string | null;
-  meeting: { title: string; role: OfficerRole } | null;
+  /** The role an invite grants: in one meeting, or (`meeting: null`) on the whole server. */
+  grant: { role: OfficerRole; meeting: string | null } | null;
   expiresAt: Millis;
 }
 

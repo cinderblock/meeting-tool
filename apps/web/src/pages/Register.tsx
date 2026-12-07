@@ -1,28 +1,30 @@
 import { useEffect, useState } from "react";
-import type { CloudAccount, CloudLinkInfo } from "@meeting/core";
+import type { AccountInfo, RegistrationLinkInfo } from "@meeting/core";
 import { api } from "../lib/session.ts";
 import { registerPasskey, signInWithPasskey, signOut } from "../lib/passkey.ts";
 
 const ROLE = { chair: "chair", facilitator: "facilitator" } as const;
 
 /**
- * A registration link (`/register#<token>`), on the Cloudflare host: makes an
+ * A registration link (`/register#<token>`), on either host: makes an
  * account on a passkey, or adds a passkey for another device. The token stays
  * in the fragment, so it never reaches the server's logs.
  */
 export function Register() {
   const [token] = useState(() => location.hash.slice(1));
-  const [me, setMe] = useState<CloudAccount | null | undefined>(undefined);
-  const [info, setInfo] = useState<CloudLinkInfo | null | undefined>(undefined);
+  const [me, setMe] = useState<AccountInfo | null | undefined>(undefined);
+  const [info, setInfo] = useState<RegistrationLinkInfo | null | undefined>(
+    undefined,
+  );
   const [problem, setProblem] = useState<string | null>(null);
 
   const load = async () => {
     setProblem(null);
     try {
-      setMe(await api<CloudAccount | null>("/api/cloud/me"));
+      setMe(await api<AccountInfo | null>("/api/accounts/me"));
       setInfo(
         token
-          ? await api<CloudLinkInfo>("/api/cloud/links/info", {
+          ? await api<RegistrationLinkInfo>("/api/accounts/links/info", {
               body: { token },
             })
           : null,
@@ -81,8 +83,8 @@ function InviteLink({
   onDone,
   reload,
 }: {
-  info: CloudLinkInfo;
-  me: CloudAccount | null;
+  info: RegistrationLinkInfo;
+  me: AccountInfo | null;
   token: string;
   onDone: () => void;
   reload: () => Promise<void>;
@@ -103,9 +105,11 @@ function InviteLink({
       setBusy(false);
     }
   };
-  const what = info.meeting
-    ? `to run “${info.meeting.title}” as ${ROLE[info.meeting.role]}`
-    : null;
+  const what = !info.grant
+    ? null
+    : info.grant.meeting
+      ? `to run “${info.grant.meeting}” as ${ROLE[info.grant.role]}`
+      : `as ${ROLE[info.grant.role]}`;
 
   if (me) {
     return (
@@ -121,7 +125,7 @@ function InviteLink({
           onClick={async () => {
             if (
               await attempt(() =>
-                api("/api/cloud/links/accept", { body: { token } }),
+                api("/api/accounts/links/accept", { body: { token } }),
               )
             )
               onDone();
@@ -195,8 +199,8 @@ function DeviceLink({
   token,
   onDone,
 }: {
-  info: CloudLinkInfo;
-  me: CloudAccount | null;
+  info: RegistrationLinkInfo;
+  me: AccountInfo | null;
   token: string;
   onDone: () => void;
 }) {

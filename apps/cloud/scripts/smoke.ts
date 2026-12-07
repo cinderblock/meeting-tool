@@ -23,10 +23,10 @@ import { packDeck } from "@meeting/slideshow/bundle";
 import { DECK_FORMAT } from "@meeting/slideshow/format";
 import type {
   CheckinLinkResponse,
-  CloudAccount,
-  CloudLink,
-  CloudMeeting,
-  CloudOfficers,
+  AccountInfo,
+  IssuedLink,
+  AccountMeetings,
+  OfficerList,
   Command,
   JoinResponse,
   MeetingExport,
@@ -202,7 +202,7 @@ async function register(url: string, name: string | null) {
       }),
   ]);
   const cookie = await cookieOf(context);
-  const me = await call<CloudAccount>("/api/cloud/me", { cookie });
+  const me = await call<AccountInfo>("/api/accounts/me", { cookie });
   if (!me.data) throw new Error(`No session after registering ${name}`);
   return {
     page,
@@ -308,13 +308,16 @@ try {
     "Chair Person",
   );
   check(
-    (await call<CloudAccount>("/api/cloud/me", { cookie: chairPerson.cookie }))
-      .data?.name === "Chair Person",
+    (
+      await call<AccountInfo>("/api/accounts/me", {
+        cookie: chairPerson.cookie,
+      })
+    ).data?.name === "Chair Person",
     "the operator's link makes an account on a passkey",
   );
   check(
     (
-      await call("/api/cloud/links/info", {
+      await call("/api/accounts/links/info", {
         body: { token: chairPerson.token },
       })
     ).status === 404,
@@ -331,15 +334,15 @@ try {
   const chairCookie = await cookieOf(chairPerson.page.context());
   check(
     chairCookie !== chairPerson.cookie &&
-      (await call<CloudAccount>("/api/cloud/me", { cookie: chairCookie })).data
-        ?.id === chairPerson.userId,
+      (await call<AccountInfo>("/api/accounts/me", { cookie: chairCookie }))
+        .data?.id === chairPerson.userId,
     "signs out, and back in with the passkey",
   );
 
   // Meetings and officers.
   check(
     (
-      await call("/api/cloud/meetings", {
+      await call("/api/accounts/meetings", {
         body: { title: "Smoke" },
         cookie: chairCookie,
         origin: null,
@@ -347,22 +350,27 @@ try {
     ).status === 403,
     "a state-changing call without our Origin is refused",
   );
-  const created = await call<{ id: string }>("/api/cloud/meetings", {
+  const created = await call<{ id: string }>("/api/accounts/meetings", {
     body: { title: "General meeting (smoke test)" },
     cookie: chairCookie,
   });
   check(created.status === 201, "the chair creates a meeting");
   const id = created.data.id;
-  const listed = await call<CloudMeeting[]>("/api/cloud/meetings", {
+  const listed = await call<AccountMeetings>("/api/accounts/meetings", {
     cookie: chairCookie,
   });
   check(
-    listed.data.some((m) => m.id === id && m.role === "chair"),
+    listed.data.meetings.some(
+      (m) => m.id === id && m.role === "chair" && m.base === `/m/${id}`,
+    ),
     "it's listed as theirs, as chair",
   );
   check(
-    (await call<CloudMeeting[]>("/api/cloud/meetings", { cookie: dee.cookie }))
-      .data.length === 0,
+    (
+      await call<AccountMeetings>("/api/accounts/meetings", {
+        cookie: dee.cookie,
+      })
+    ).data.meetings.length === 0,
     "another account runs no meetings",
   );
   check(
@@ -393,13 +401,16 @@ try {
     "nor can nobody",
   );
 
-  const invite = await call<CloudLink>(`/api/cloud/meetings/${id}/invites`, {
-    body: { name: "Fran", role: "facilitator" },
-    cookie: chairCookie,
-  });
+  const invite = await call<IssuedLink>(
+    `/api/accounts/meetings/${id}/invites`,
+    {
+      body: { name: "Fran", role: "facilitator" },
+      cookie: chairCookie,
+    },
+  );
   check(invite.status === 200, "the chair makes an officer invite");
-  const officers = await call<CloudOfficers>(
-    `/api/cloud/meetings/${id}/officers`,
+  const officers = await call<OfficerList>(
+    `/api/accounts/meetings/${id}/officers`,
     { cookie: chairCookie },
   );
   check(
@@ -416,14 +427,17 @@ try {
     "the invited officer opens the console as facilitator",
   );
   const franId = (
-    await call<CloudAccount>("/api/cloud/me", { cookie: fran.cookie })
+    await call<AccountInfo>("/api/accounts/me", { cookie: fran.cookie })
   ).data!.id;
 
   // An invite accepted by an account that already exists, with no new passkey.
-  const deeInvite = await call<CloudLink>(`/api/cloud/meetings/${id}/invites`, {
-    body: { role: "facilitator" },
-    cookie: chairCookie,
-  });
+  const deeInvite = await call<IssuedLink>(
+    `/api/accounts/meetings/${id}/invites`,
+    {
+      body: { role: "facilitator" },
+      cookie: chairCookie,
+    },
+  );
   await dee.page.goto(deeInvite.data.url);
   await dee.page.getByRole("button", { name: "Accept as Dee" }).click();
   await dee.page.waitForURL(/\/meetings$/);
@@ -432,14 +446,14 @@ try {
       .status === 200,
     "a signed-in account accepts an invite",
   );
-  await call(`/api/cloud/meetings/${id}/officers`, {
+  await call(`/api/accounts/meetings/${id}/officers`, {
     method: "DELETE",
     body: { userId: dee.userId },
     cookie: chairCookie,
   });
 
   // A new device: the chair's link makes a passkey there for the same account.
-  const deviceLink = await call<CloudLink>("/api/cloud/me/device-link", {
+  const deviceLink = await call<IssuedLink>("/api/accounts/me/device-link", {
     body: {},
     cookie: chairCookie,
   });
@@ -747,7 +761,7 @@ try {
   );
 
   // Removing people.
-  await call(`/api/cloud/meetings/${id}/officers`, {
+  await call(`/api/accounts/meetings/${id}/officers`, {
     method: "DELETE",
     body: { userId: franId },
     cookie: chairCookie,

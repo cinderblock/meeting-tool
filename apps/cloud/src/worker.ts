@@ -1,13 +1,15 @@
 import type {
+  AccountInfo,
+  AccountMeeting,
+  AccountMeetings,
   CheckinLinkResponse,
-  CloudAccount,
-  CloudInvite,
-  CloudLink,
-  CloudLinkInfo,
-  CloudMeeting,
-  CloudOfficers,
+  IssuedLink,
+  OfficerInvite,
+  OfficerList,
   OfficerRole,
+  RegistrationLinkInfo,
 } from "@meeting/core";
+import { DEVICE_TTL_MS, INVITE_TTL_MS, LINK_GONE } from "@meeting/accounts";
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import * as v from "valibot";
@@ -19,14 +21,7 @@ import {
   isPublicDeckFile,
   unpackDeck,
 } from "@meeting/slideshow/bundle";
-import {
-  applyGrant,
-  DEVICE_TTL_MS,
-  INVITE_TTL_MS,
-  issueLink,
-  openLink,
-  useLink,
-} from "./links.ts";
+import { applyGrant, issueLink, openLink, useLink } from "./links.ts";
 import { removeDeckFiles, type Account } from "./meeting-do.ts";
 import { newId } from "./tokens.ts";
 
@@ -98,7 +93,7 @@ async function body<T extends v.GenericSchema>(
  * better-auth accounts in D1. Routes:
  *
  * - `/api/auth/*`: better-auth (passkeys; accounts come from registration links).
- * - `/api/cloud/...`: your account, registration links, your meetings, a
+ * - `/api/accounts/...`: your account, registration links, your meetings, a
  *   meeting's officers and invites.
  * - `/m/<id>/ws` and `/m/<id>/api/...`: one meeting's socket and API, the same
  *   protocol as the server's `/ws` and `/api/...`.
@@ -155,26 +150,22 @@ async function route(req: Request, env: Env): Promise<Response> {
         )
         .limit(1)
     )[0]?.role ?? null;
-  const linkGone = () =>
-    new HttpError(
-      404,
-      "This link was already used, has expired, or isn't complete. Ask for a new one.",
-    );
+  const linkGone = () => new HttpError(404, LINK_GONE);
 
   if (path === "/") return Response.redirect(`${url.origin}/meetings`, 302);
 
   // ------------------------------------------------------------ accounts
 
-  if (path === "/api/cloud/me" && req.method === "GET") {
+  if (path === "/api/accounts/me" && req.method === "GET") {
     const s = await getSession();
-    const me: CloudAccount | null = s
+    const me: AccountInfo | null = s
       ? { id: s.user.id, name: s.user.name }
       : null;
     return json(me);
   }
 
   // A link that adds a passkey to your own account, for another device.
-  if (path === "/api/cloud/me/device-link" && req.method === "POST") {
+  if (path === "/api/accounts/me/device-link" && req.method === "POST") {
     const me = await account();
     const link = await issueLink(
       db,
@@ -189,11 +180,11 @@ async function route(req: Request, env: Env): Promise<Response> {
     return json({
       url: link.url,
       expiresAt: link.expiresAt,
-    } satisfies CloudLink);
+    } satisfies IssuedLink);
   }
 
   // What a registration link is for, before the person makes a passkey.
-  if (path === "/api/cloud/links/info" && req.method === "POST") {
+  if (path === "/api/accounts/links/info" && req.method === "POST") {
     const { token } = await body(req, LinkSchema);
     const link = await openLink(db, token);
     if (!link) throw linkGone();
@@ -219,15 +210,17 @@ async function route(req: Request, env: Env): Promise<Response> {
     return json({
       kind: link.kind,
       name,
-      meeting:
-        meeting && link.role ? { title: meeting.title, role: link.role } : null,
+      grant:
+        meeting && link.role
+          ? { role: link.role, meeting: meeting.title }
+          : null,
       expiresAt: link.expiresAt.getTime(),
-    } satisfies CloudLinkInfo);
+    } satisfies RegistrationLinkInfo);
   }
 
   // Starts a passkey from a registration link. better-auth takes the link as a GET
   // query parameter; asking for it here, by POST, keeps the token out of request logs.
-  if (path === "/api/cloud/links/passkey-options" && req.method === "POST") {
+  if (path === "/api/accounts/links/passkey-options" && req.method === "POST") {
     const context = await body(req, RegistrationSchema);
     const inner = new URL(
       "/api/auth/passkey/generate-register-options",
@@ -238,7 +231,7 @@ async function route(req: Request, env: Env): Promise<Response> {
   }
 
   // An invite accepted by the account signed in here, with no new passkey.
-  if (path === "/api/cloud/links/accept" && req.method === "POST") {
+  if (path === "/api/accounts/links/accept" && req.method === "POST") {
     const me = await account();
     const { token } = await body(req, LinkSchema);
     const open = await openLink(db, token);
@@ -254,7 +247,7 @@ async function route(req: Request, env: Env): Promise<Response> {
     return json({ meetingId: link.meetingId });
   }
 
-  if (path === "/api/cloud/meetings" && req.method === "GET") {
+  if (path === "/api/accounts/meetings" && req.method === "GET") {
     const me = await account();
     const rows = await db
       .select({
@@ -270,15 +263,18 @@ async function route(req: Request, env: Env): Promise<Response> {
       )
       .where(eq(schema.meetingOfficer.userId, me.userId))
       .orderBy(desc(schema.meeting.createdAt));
-    return json(
-      rows.map((r): CloudMeeting => ({
+    return json({
+      meetings: rows.map((r): AccountMeeting => ({
         ...r,
         createdAt: r.createdAt.getTime(),
+        base: `/m/${r.id}`,
+        officersPath: `/api/accounts/meetings/${r.id}`,
       })),
-    );
+      host: "cloud",
+    } satisfies AccountMeetings);
   }
 
-  if (path === "/api/cloud/meetings" && req.method === "POST") {
+  if (path === "/api/accounts/meetings" && req.method === "POST") {
     const me = await account();
     const { title } = await body(req, TitleSchema);
     const id = newId();
@@ -302,7 +298,7 @@ async function route(req: Request, env: Env): Promise<Response> {
   }
 
   const managed = path.match(
-    /^\/api\/cloud\/meetings\/([^/]+)\/(officers|invites)$/,
+    /^\/api\/accounts\/meetings\/([^/]+)\/(officers|invites)$/,
   );
   if (managed) {
     const meetingId = decodeURIComponent(managed[1]!);
@@ -341,13 +337,13 @@ async function route(req: Request, env: Env): Promise<Response> {
         .orderBy(desc(schema.registrationLink.createdAt));
       return {
         officers,
-        invites: invites.map((i): CloudInvite => ({
+        invites: invites.map((i): OfficerInvite => ({
           id: i.id,
           name: i.name,
           role: i.role ?? "facilitator",
           expiresAt: i.expiresAt.getTime(),
         })),
-      } satisfies CloudOfficers;
+      } satisfies OfficerList;
     };
 
     if (managed[2] === "invites") {
@@ -368,7 +364,7 @@ async function route(req: Request, env: Env): Promise<Response> {
         return json({
           url: link.url,
           expiresAt: link.expiresAt,
-        } satisfies CloudLink);
+        } satisfies IssuedLink);
       }
       if (req.method === "DELETE") {
         const { id } = await body(req, CancelInviteSchema);
