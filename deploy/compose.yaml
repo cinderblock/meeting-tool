@@ -1,0 +1,55 @@
+# The meeting server behind Caddy, which gets and renews its Let's Encrypt
+# certificate by itself. Point your domain's DNS at this machine, open ports
+# 80 and 443, put MEETING_DOMAIN=meeting.example.org in a .env file next to
+# this one, then:
+#
+#   docker compose up -d
+#   docker compose exec meeting meeting-server invite --name "Your Name"
+#
+# Open the link it prints on your phone or laptop to make the first chair's
+# passkey. See the README, "On your own server".
+name: meeting
+
+services:
+  meeting:
+    image: ghcr.io/cinderblock/meeting-tool:latest
+    restart: unless-stopped
+    environment:
+      MEETING_PUBLIC_URL: https://${MEETING_DOMAIN:?Set MEETING_DOMAIN in .env}
+      # Caddy reaches the server over this network (below): only addresses on
+      # it may skip HTTPS, and only their forwarded headers are believed.
+      MEETING_TRUSTED_PROXIES: 172.30.79.0/24
+      # For the times `invite` prints. Any IANA zone name.
+      TZ: America/Los_Angeles
+    volumes:
+      - meeting-data:/data
+    networks: [proxy]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      MEETING_DOMAIN: ${MEETING_DOMAIN:?Set MEETING_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [proxy]
+    depends_on:
+      meeting:
+        condition: service_healthy
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.30.79.0/24
+
+volumes:
+  meeting-data:
+  caddy-data:
+  caddy-config:

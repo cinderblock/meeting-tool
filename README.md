@@ -55,17 +55,22 @@ password vault. Then, on the same computer:
 | `/host`    | The host computer only        | Pair devices, the recovery code, addresses                                             |
 | `/recover` | Anyone with the recovery code | Re-pair a chair device                                                                 |
 
-Server options:
+Server options, and the environment variables that set them:
 
-| Option                     | Default     | What                                                                                |
-| -------------------------- | ----------- | ----------------------------------------------------------------------------------- |
-| `--port`                   | 7790        |                                                                                     |
-| `--data`                   | `./data`    | Meetings, credentials, settings and the managed cloudflared. The binary: next to it |
-| `--host`                   | `127.0.0.1` | Loopback only: others arrive through cloudflared or a local HTTPS proxy             |
-| `--public-url https://...` | (tunnel's)  | A fixed HTTPS address, e.g. a local Caddy with a real certificate on the same name  |
-| `--insecure-lan`           | off         | Development only: plain HTTP to the LAN, binds `0.0.0.0`                            |
-| `--web <dir>`              | (built in)  | Serve a different build of the web app                                              |
-| `--version`                |             | Print the build's version and exit                                                  |
+| Option                      | Variable                  | Default     | What                                                                                        |
+| --------------------------- | ------------------------- | ----------- | ------------------------------------------------------------------------------------------- |
+| `--port`                    | `MEETING_PORT`            | 7790        |                                                                                             |
+| `--data`                    | `MEETING_DATA`            | `./data`    | Meetings, credentials, settings and the managed cloudflared. The binary: next to it         |
+| `--host`                    | `MEETING_HOST`            | `127.0.0.1` | Loopback only: others arrive through cloudflared or a local HTTPS proxy                     |
+| `--public-url https://...`  | `MEETING_PUBLIC_URL`      | (tunnel's)  | A fixed HTTPS address. Also turns on officer accounts (below)                               |
+| `--trusted-proxy <ip/cidr>` | `MEETING_TRUSTED_PROXIES` | loopback    | Where a reverse proxy connects from, besides loopback. Repeat it; the variable takes commas |
+| `--insecure-lan`            |                           | off         | Development only: plain HTTP to the LAN, binds `0.0.0.0`                                    |
+| `--web <dir>`               |                           | (built in)  | Serve a different build of the web app                                                      |
+| `--version`                 |                           |             | Print the build's version and exit                                                          |
+
+`GET /health` answers `{"ok":true}` once the server and its database are up, for
+monitors and container health checks (`meeting-server health` checks it from the
+same machine).
 
 ### Slides
 
@@ -99,6 +104,45 @@ meeting, D1 accounts with passkey sign-in) with the same web app, for meetings
 without an officer's computer in the room. Developed locally only so far; see
 [`apps/cloud/README.md`](apps/cloud/README.md).
 
+### On your own server
+
+For a server that's always on, at its own domain. Officers sign in with **passkeys**
+instead of pairing from the host console: no passwords, and no email. It needs a fixed
+HTTPS address, since a passkey belongs to its domain.
+
+With Docker, [`deploy/compose.yaml`](deploy/compose.yaml) runs the server behind
+Caddy, which gets and renews a Let's Encrypt certificate by itself. Point the domain's
+DNS at the machine, open ports 80 and 443, copy the [`deploy/`](deploy) folder, and:
+
+```sh
+echo MEETING_DOMAIN=meeting.example.org > .env
+docker compose up -d
+docker compose logs meeting      # the recovery code, printed once: keep it
+docker compose exec meeting meeting-server invite --name "Your Name"
+```
+
+Open the link `invite` prints and make a passkey: that's the first chair. From then
+on, chairs invite the other officers from the account page (`/meetings`), and anyone
+can add a passkey for another device there. `meeting-server accounts` lists every
+account; `invite --device <id>` makes a new passkey for someone locked out of
+theirs.
+
+The image is `ghcr.io/cinderblock/meeting-tool` (`linux/amd64` and `linux/arm64`):
+`latest` and versions like `1.2` follow releases, `edge` follows `master`. It's
+the same single-file server as below, on a distroless base, running as a non-root user,
+with meetings in the `/data` volume. Back that volume up; updating is
+`docker compose pull && docker compose up -d`.
+
+Already running nginx? [`deploy/nginx.conf`](deploy/nginx.conf) has the server block,
+WebSockets included, for a certificate from certbot. Without Docker, run the binary
+(below) with `--public-url` and put any HTTPS proxy in front of it on the same machine.
+
+A proxy in another container connects from that container's address, not this
+machine's, so the server must be told to trust it with `MEETING_TRUSTED_PROXIES`.
+The compose file gives its network a fixed range for that. Only a trusted proxy may
+send plain HTTP, and only its `X-Forwarded-For` is believed. The host console
+(`/host`) is never reachable through a proxy, so in a container it isn't used.
+
 ### One file to hand out
 
 ```sh
@@ -107,7 +151,7 @@ bun run build:binary --target linux-arm64     # or linux-x64, windows-x64/arm64,
 bun run build:binary --all
 ```
 
-Each build is a single executable in `dist/` (about 80 MB: the Bun runtime, the
+Each build is a single executable in `dist/` (about 130 MB: the Bun runtime, the
 server and the web app in one file). Copy it anywhere and run it; the binary keeps its
 `data/` folder next to itself, so moving a meeting to another computer is copying that
 folder. Use it on a headless box (a mini-PC by the projector), or on a laptop with the
@@ -207,8 +251,10 @@ apps/web        React + Vite: display, member, chair and host pages
 ### Security model, briefly
 
 - **Officer access is per device.** It comes from a single-use pairing code that only
-  the host computer itself can display. The server refuses `/api/host/*` to anything
-  arriving through a proxy or tunnel.
+  the host computer itself can display, or, on a server with a fixed address, from a
+  signed-in officer's passkey account. Changing or removing an officer signs out every
+  console their account opened. The server refuses `/api/host/*` to anything arriving
+  through a proxy or tunnel.
 - **Tokens live in `localStorage`.** They're sent in the `Authorization` header and the
   first WebSocket message, never in URLs or cookies. Only their SHA-256 hashes are
   stored.
@@ -232,7 +278,8 @@ apps/web        React + Vite: display, member, chair and host pages
   _that_ someone voted, and the choice is stored apart with no voter or time. That
   protects it from other members and from anyone reading an export, not from whoever
   runs the server.
-- **`data/host.sqlite` is sensitive**: it holds the tunnel token and Slack webhook.
+- **`data/host.sqlite` is sensitive**: it holds the tunnel token, the Slack webhook
+  and the key that signs account sessions.
 - **Text that doesn't fit is reported.** Every screen checks itself for cropped or
   overflowing text and reports it to the host console.
 - **Self-declared progressive-stack priority** (off by default) is held in server

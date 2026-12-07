@@ -1,0 +1,20 @@
+# The image builds from source: send only what the build reads.
+**/node_modules
+**/dist
+**/.wrangler
+**/.dev.vars
+**/.env*
+**/*.sqlite
+**/*.sqlite-*
+.git
+/build
+/data
+/release
+/plans
+/research
+apps/web/e2e/screenshots
+apps/desktop/.hutch
+apps/desktop/.cottontail-tmp
+apps/desktop/build
+apps/desktop/artifacts*
+packages/pptx/fonts

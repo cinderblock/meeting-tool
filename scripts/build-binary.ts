@@ -8,7 +8,8 @@
  *   bun run build:binary --target linux-arm64
  *   bun run build:binary --all
  *
- * Output: `dist/meeting-server-<target>[.exe]`.
+ * Output: `dist/meeting-server-<target>[.exe]`. The version comes from git, or
+ * from `BUILD_VERSION` where there's no git (the container build).
  */
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -27,7 +28,13 @@ const TARGETS = [
   "darwin-arm64",
   "darwin-x64",
 ] as const;
-type Target = (typeof TARGETS)[number];
+/**
+ * Also accepted, but not part of `--all`: x64 Linux for CPUs without AVX2,
+ * such as older NAS boxes. The container image uses it.
+ */
+const EXTRA_TARGETS = ["linux-x64-baseline"] as const;
+type Target = (typeof TARGETS)[number] | (typeof EXTRA_TARGETS)[number];
+const KNOWN: readonly string[] = [...TARGETS, ...EXTRA_TARGETS];
 
 const { values } = parseArgs({
   options: {
@@ -39,8 +46,8 @@ const { values } = parseArgs({
 const host = `${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
 const targets: string[] = values.all ? [...TARGETS] : (values.target ?? [host]);
 for (const t of targets)
-  if (!TARGETS.includes(t as Target)) {
-    console.error(`Unknown target ${t}. Known: ${TARGETS.join(", ")}`);
+  if (!KNOWN.includes(t as Target)) {
+    console.error(`Unknown target ${t}. Known: ${KNOWN.join(", ")}`);
     process.exit(2);
   }
 
@@ -92,9 +99,12 @@ main({
 `,
 );
 
-const dirty = git("status", "--porcelain") ? "-dirty" : "";
-// The local date (en-CA formats it as YYYY-MM-DD).
-const version = `${git("describe", "--always", "--tags")}${dirty} (${new Date().toLocaleDateString("en-CA")})`;
+function gitVersion() {
+  const dirty = git("status", "--porcelain") ? "-dirty" : "";
+  // The local date (en-CA formats it as YYYY-MM-DD).
+  return `${git("describe", "--always", "--tags")}${dirty} (${new Date().toLocaleDateString("en-CA")})`;
+}
+const version = process.env.BUILD_VERSION || gitVersion();
 
 mkdirSync(OUT, { recursive: true });
 for (const target of targets) {

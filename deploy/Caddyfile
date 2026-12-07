@@ -1,0 +1,5 @@
+# Caddy gets a Let's Encrypt certificate for the domain and renews it, sends
+# plain HTTP to HTTPS, and passes WebSockets through without extra settings.
+{$MEETING_DOMAIN} {
+	reverse_proxy meeting:7790
+}
