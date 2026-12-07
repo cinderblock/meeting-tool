@@ -129,6 +129,16 @@ research note). The real options, and choosing between them is open question 1:
   links, desk, or both: "meeting selects").
 - **Cloudflare host sign-in: registration links and passkeys, no passwords** (user,
   2026-11-22). Replaces emailed magic links, so no email sender is needed.
+- **Self-hosting is a first-class option** (user, 2026-12-06: "it should support
+  passkeys... it would be deployed behind a nginx/caddy https proxy with a letsencrypt
+  cert. we should publish some docker containers"). The self-hosted server gets the
+  same passkey accounts as the Cloudflare host. Proposed for the image (not yet
+  approved): GHCR, built natively for amd64 and arm64 in the public repo's Actions,
+  the compiled binary on distroless, provenance and SBOM attestations, a `/data`
+  volume, and a Caddy compose example. Needs in the server: a trusted-proxy setting
+  (proxy headers are trusted only from loopback today, and a proxy container isn't
+  loopback), a way to bootstrap the first officer without the loopback-only host
+  console, and a real `/health` (today it returns the web page).
 - **Combine with `../meeting-app`** (user, 2026-11-22: "combine it"). That repo, built
   the same day as a Cloudflare-hosted meeting app, becomes `apps/cloud` here, a second
   host for the same core. Its vote record replaces the single hand count. See
