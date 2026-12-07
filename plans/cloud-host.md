@@ -73,6 +73,9 @@ desk hands out.
    version `b691865b-b5d8-40a7-845f-129dca5d6eb2`, with the user's yes.
    Redeployed master `fa5a146` (practice runs), 2026-12-06 9:20 PM PST (2026-12-07
    05:20Z): version `315d744d-e841-4060-b3f8-88de631cddaa`, with the user's yes.
+   Redeployed master `445b95d` (account API renamed to `/api/accounts`, shared
+   `@meeting/accounts`), 2026-12-06 11:36 PM PST (2026-12-07 07:36Z): version
+   `d318f9c6-3308-4065-a959-6f2f94ccc2a6`, with the user's yes. No new migrations.
 5. [~] The user registered a passkey (2026-12-04). Next: the user's dry run on the live
        site (meeting, display, check-in on an iPhone, stack, motion, vote), then officers.
 
