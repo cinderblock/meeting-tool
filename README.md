@@ -57,20 +57,20 @@ password vault. Then, on the same computer:
 
 Server options, and the environment variables that set them:
 
-| Option                      | Variable                  | Default     | What                                                                                        |
-| --------------------------- | ------------------------- | ----------- | ------------------------------------------------------------------------------------------- |
-| `--port`                    | `MEETING_PORT`            | 7790        |                                                                                             |
-| `--data`                    | `MEETING_DATA`            | `./data`    | Meetings, credentials, settings and the managed cloudflared. The binary: next to it         |
-| `--host`                    | `MEETING_HOST`            | `127.0.0.1` | Loopback only: others arrive through cloudflared or a local HTTPS proxy                     |
-| `--public-url https://...`  | `MEETING_PUBLIC_URL`      | (tunnel's)  | A fixed HTTPS address. Also turns on officer accounts (below)                               |
-| `--trusted-proxy <ip/cidr>` | `MEETING_TRUSTED_PROXIES` | loopback    | Where a reverse proxy connects from, besides loopback. Repeat it; the variable takes commas |
-| `--insecure-lan`            |                           | off         | Development only: plain HTTP to the LAN, binds `0.0.0.0`                                    |
-| `--web <dir>`               |                           | (built in)  | Serve a different build of the web app                                                      |
-| `--version`                 |                           |             | Print the build's version and exit                                                          |
+| Option                       | Variable                  | Default     | What                                                                                                                      |
+| ---------------------------- | ------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `--port <n>`                 | `MEETING_PORT`            | 7790        | The port to listen on                                                                                                     |
+| `--data <dir>`               | `MEETING_DATA`            | `./data`    | Meetings, credentials, settings, and the managed cloudflared. The binary keeps it next to itself; the image uses `/data`  |
+| `--host <addr>`              | `MEETING_HOST`            | `127.0.0.1` | Loopback only: others arrive through cloudflared or a local HTTPS proxy. The image uses `0.0.0.0`                         |
+| `--public-url <https://...>` | `MEETING_PUBLIC_URL`      | (tunnel's)  | A fixed HTTPS address. Also turns on officer accounts ([On your own server](#on-your-own-server))                         |
+| `--trusted-proxy <ip/cidr>`  | `MEETING_TRUSTED_PROXIES` | loopback    | Where a reverse proxy connects from, besides loopback. Repeat the option, or separate entries with commas in the variable |
+| `--insecure-lan`             |                           | off         | Development only: plain HTTP to the LAN, binds `0.0.0.0`                                                                  |
+| `--web <dir>`                |                           | (built in)  | Serve a different build of the web app                                                                                    |
+| `--version`                  |                           |             | Print the build's version and exit                                                                                        |
 
-`GET /health` answers `{"ok":true}` once the server and its database are up, for
-monitors and container health checks (`meeting-server health` checks it from the
-same machine).
+`GET /health` returns `{"ok":true}` once the server and its database are ready, for
+uptime monitors and container health checks. The image's health check runs
+`meeting-server health`, which asks the server on the same machine.
 
 ### Slides
 
@@ -112,7 +112,9 @@ HTTPS address, since a passkey belongs to its domain.
 
 With Docker, [`deploy/compose.yaml`](deploy/compose.yaml) runs the server behind
 Caddy, which gets and renews a Let's Encrypt certificate by itself. Point the domain's
-DNS at the machine, open ports 80 and 443, copy the [`deploy/`](deploy) folder, and:
+DNS at the machine, open ports 80 and 443 (TCP, and UDP 443 for HTTP/3), and copy the
+[`deploy/`](deploy) folder. Set `TZ` in `compose.yaml` to your time zone, then, in
+that folder:
 
 ```sh
 echo MEETING_DOMAIN=meeting.example.org > .env
@@ -121,27 +123,37 @@ docker compose logs meeting      # the recovery code, printed once: keep it
 docker compose exec meeting meeting-server invite --name "Your Name"
 ```
 
-Open the link `invite` prints and make a passkey: that's the first chair. From then
-on, chairs invite the other officers from the account page (`/meetings`), and anyone
-can add a passkey for another device there. `meeting-server accounts` lists every
-account; `invite --device <id>` makes a new passkey for someone locked out of
-theirs.
+Open the link `invite` prints on your phone or laptop and make a passkey: that's the
+first chair. From then on, chairs invite the other officers from the account page
+(`/meetings`), and anyone can add a passkey for another device there. For someone
+locked out of their account, `meeting-server accounts` lists every account's id, and
+`meeting-server invite --device <id>` prints a link for a new passkey. In Docker, start
+both with `docker compose exec meeting`; with the binary, give them the server's
+`--data` and `--public-url`. The recovery code re-pairs a chair device at `/recover`
+if every officer is locked out.
 
-The image is `ghcr.io/cinderblock/meeting-tool` (`linux/amd64` and `linux/arm64`):
-`latest` and versions like `1.2` follow releases, `edge` follows `master`. It's
-the same single-file server as below, on a distroless base, running as a non-root user,
-with meetings in the `/data` volume. Back that volume up; updating is
+The image is `ghcr.io/cinderblock/meeting-tool` (`linux/amd64` and `linux/arm64`).
+`latest` and versions like `1.2` follow releases; `edge` follows `master`. It runs
+the same [single-file server](#one-file-to-hand-out) on a distroless base, as a
+non-root user. Meetings, officer accounts, and settings are in `/data` (the
+`meeting-data` volume): back it up. To update, run
 `docker compose pull && docker compose up -d`.
 
-Already running nginx? [`deploy/nginx.conf`](deploy/nginx.conf) has the server block,
-WebSockets included, for a certificate from certbot. Without Docker, run the binary
-(below) with `--public-url` and put any HTTPS proxy in front of it on the same machine.
+Already running nginx? [`deploy/nginx.conf`](deploy/nginx.conf) has the server block
+for a certificate from certbot, with WebSockets and room for 300 MB slide decks, and
+the `docker run` command for the server. Without Docker, run the
+[binary](#one-file-to-hand-out) with `--public-url` behind any HTTPS proxy on the same
+machine that passes WebSockets (`/ws`), `X-Forwarded-Proto`, and `X-Forwarded-For`,
+and accepts uploads that large.
 
-A proxy in another container connects from that container's address, not this
-machine's, so the server must be told to trust it with `MEETING_TRUSTED_PROXIES`.
-The compose file gives its network a fixed range for that. Only a trusted proxy may
-send plain HTTP, and only its `X-Forwarded-For` is believed. The host console
-(`/host`) is never reachable through a proxy, so in a container it isn't used.
+The server trusts a proxy on loopback without being told. In Docker the proxy
+connects from a container network instead: from Caddy's own container in
+`compose.yaml`, which gives that network a fixed range for this, or from the bridge
+network's gateway when nginx on the host forwards to a published port. Name that
+address or range in `MEETING_TRUSTED_PROXIES`. Without it, every page is redirected
+to HTTPS again (or refused with 403). Only a trusted proxy may send plain HTTP, and
+only its `X-Forwarded-For` is believed. The host console (`/host`) is never reachable
+through a proxy, so in a container it isn't used.
 
 ### One file to hand out
 

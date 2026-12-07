@@ -87,7 +87,9 @@ Worktree: `C:\Users\camer\git\svdsa\meeting-tool-selfhost`, branch `self-host`.
 5. [x] Dockerfile, compose example with Caddy, nginx snippet, README.
 6. [ ] Image workflow written and linted; **first run waits on merging to `master`
        and pushing** (needs the user's yes), then check the GHCR package is public.
-7. [ ] Gemini review of the README's new self-hosting section (public-facing copy).
+7. [x] Gemini review of the README's new self-hosting section (public-facing copy):
+       applied (when to trust a proxy, run-from-folder, TZ, UDP 443, what /data holds,
+       the operator commands in Docker, the options table).
 8. [ ] Merge `self-host` into `master`; redeploy the Cloudflare host for the renamed
        `/api/accounts` routes (needs the user's yes).
 

@@ -4,6 +4,7 @@
 # this one, then:
 #
 #   docker compose up -d
+#   docker compose logs meeting      # the recovery code, printed once: keep it
 #   docker compose exec meeting meeting-server invite --name "Your Name"
 #
 # Open the link it prints on your phone or laptop to make the first chair's
@@ -19,7 +20,7 @@ services:
       # Caddy reaches the server over this network (below): only addresses on
       # it may skip HTTPS, and only their forwarded headers are believed.
       MEETING_TRUSTED_PROXIES: 172.30.79.0/24
-      # For the times `invite` prints. Any IANA zone name.
+      # Your time zone, for the times `invite` prints. Any IANA zone name.
       TZ: America/Los_Angeles
     volumes:
       - meeting-data:/data
