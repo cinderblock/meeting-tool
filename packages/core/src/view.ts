@@ -139,6 +139,8 @@ export interface MeetingView {
   meeting: {
     id: Id;
     title: string;
+    /** The practice run, from 1, or `null` for the real meeting. */
+    practiceRun: number | null;
     phase: MeetingPhase;
     startedAt: Millis | null;
     endedAt: Millis | null;
@@ -411,6 +413,7 @@ export function viewFor(
     meeting: {
       id: state.id,
       title: state.title,
+      practiceRun: state.practiceRun,
       phase: state.phase,
       startedAt: state.startedAt,
       endedAt: state.endedAt,

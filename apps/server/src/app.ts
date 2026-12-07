@@ -176,7 +176,8 @@ export function startServer(options: ServerOptions) {
         const corrected = e.type === "vote.result_revised";
         const vote =
           e.type === "vote.closed" || corrected ? state.votes[e.voteId] : null;
-        if (vote)
+        // A practice vote is no result: nothing goes to Slack.
+        if (vote && state.practiceRun === null)
           void slack(
             `${corrected ? "Corrected result" : "Result"}: ${vote.question.slice(0, 80)}`,
             voteResultMessage(state.title, vote, corrected),
@@ -480,7 +481,8 @@ export function startServer(options: ServerOptions) {
 
     if (path === "/api/meetings/active/log" && method === "GET") {
       chair(req);
-      return new Response(JSON.stringify(hub.export(), null, 2), {
+      const scope = url.searchParams.get("scope") === "all" ? "all" : "run";
+      return new Response(JSON.stringify(hub.export(scope), null, 2), {
         headers: {
           "content-type": "application/json",
           "content-disposition": `attachment; filename="meeting-${hub.state.id}.json"`,

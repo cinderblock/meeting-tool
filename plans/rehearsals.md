@@ -25,36 +25,44 @@ clean record.
   floor, participants, votes, presentation, display) is the run.
 - Vote results post to Slack, so a practice vote must not.
 
-## Design (proposed, awaiting the user's yes)
+## Design (user's yes, 2026-12-06)
 
 Practice in place, then reset:
 
-1. A meeting starts in **practice** until an officer chooses "Start the real meeting".
+1. A meeting starts in **practice** until the chair chooses "Make it the real meeting".
    Practice shows a clear PRACTICE banner on the display, phones and console, and posts
    nothing to Slack.
-2. **Reset practice** (chair, confirmed inline) ends the run and starts a fresh log seeded
-   from the current setup: the same title, settings, agenda (every item back to pending,
+2. **Reset practice** (chair, confirmed inline) ends the run and starts the next one from
+   the current setup: the same title, settings, agenda (every item back to pending,
    edits made during practice kept), decks and timer definitions. Participants, stack,
    votes, check-in links and member sessions are cleared; officers stay.
-3. **Start the real meeting** does the same reset once more, then marks the meeting real
+3. **Make it the real meeting** does the same reset once more, then marks the meeting real
    for good: no more resets, and its record holds only the real run.
-4. Each practice run's log is kept as a download (like the record export), labelled as
-   practice, then dropped from the live meeting.
+4. The log stays one append-only log. `meeting.restarted { practiceRun, setup }` carries
+   the whole setup, so a run replays on its own. The record download is the current
+   run (`created` + its `restarted` + what followed); `?scope=all` gives every run.
 
 The alternative, "practice copies" (each run is a throwaway copy of the meeting), was set
 aside: fixes made during a practice run wouldn't carry back to the real meeting.
 
 ## Steps
 
-1. [ ] User's yes on the design.
-2. [ ] Core: setup snapshot from state, `practice` flag, reset to a seeded log, Slack off
-       in practice.
-3. [ ] Server and cloud hosts: reset swaps the log and signs out members, links and
-       sockets.
-4. [ ] Web: banner; Reset practice and Start the real meeting in the console.
-5. [ ] Tests (core, server, cloud smoke), then redeploy to the test site with a yes.
+1. [x] User's yes on the design.
+2. [x] Core: `meeting.created { practice: true }` for new meetings (older records are
+       real), `meeting.restart { real }` (chair; allowed after adjourning),
+       `setupOf`/`fromSetup` in `reduce.ts`, `practiceRun` in state and view, record
+       scopes in `MeetingEngine.export`.
+3. [x] Hosts: on `meeting.restarted`, sign out every member and cancel every check-in
+       link (server `HostDb.endMeetingSessions`, cloud `MeetingDO.restarted`); no Slack
+       in practice; `/api/meetings/active/log?scope=all`.
+4. [x] Web: practice badge on the display (top bar, and a corner badge over slides),
+       banner on phones, practice bar on the console with Reset practice and Make it
+       the real meeting (chair), and the two record downloads.
+5. [x] Tests: core (4 new), server (`practice.test.ts`, Slack tests use a real
+   meeting, a practice vote posts nothing), cloud smoke (reset and real). All pass:
+   `bun test` 165, layout e2e 25, slides e2e.
+6. [ ] Redeploy to the test site, with the user's yes.
 
 ## Open questions
 
-1. Practice in place with reset (above), or throwaway practice copies? _Recommendation:
-   in place with reset._
+1. ~~In place or copies?~~ Answered: in place with reset (user, 2026-12-06: "yes").

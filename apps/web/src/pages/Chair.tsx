@@ -13,6 +13,7 @@ import {
   confirmTwice,
   Person,
   PhaseBadge,
+  PracticeBadge,
   ReasonBadges,
   TimeBar,
   useToast,
@@ -131,6 +132,9 @@ export function Chair() {
   return (
     <main className="page-wide">
       {header}
+      {view.meeting.practiceRun !== null && (
+        <PracticeBar view={view} run={run} isChair={isChair} />
+      )}
       <div className="chair-grid">
         <div className="chair-col">
           <AgendaPanel view={view} conn={conn} run={run} isChair={isChair} />
@@ -154,6 +158,59 @@ export function Chair() {
       </div>
       {toast}
     </main>
+  );
+}
+
+/**
+ * A practice run: nothing counts. The chair runs it again from the setup, or
+ * makes it the real meeting, for good.
+ */
+function PracticeBar({
+  view,
+  run,
+  isChair,
+}: {
+  view: MeetingView;
+  run: Run;
+  isChair: boolean;
+}) {
+  return (
+    <div className="banner row practice-bar">
+      <span>
+        Practice run {view.meeting.practiceRun}: votes and the record don't
+        count, and nothing goes to Slack.
+      </span>
+      {isChair && (
+        <>
+          <button
+            className="btn-small"
+            onClick={() => {
+              if (
+                confirmTwice(
+                  "Reset practice? Everyone is signed out and joins again; the agenda, slides and settings stay.",
+                )
+              )
+                void run({ type: "meeting.restart", real: false });
+            }}
+          >
+            Reset practice
+          </button>
+          <button
+            className="btn-small btn-primary"
+            onClick={() => {
+              if (
+                confirmTwice(
+                  "Make this the real meeting? Practice ends for good, and everyone joins again.",
+                )
+              )
+                void run({ type: "meeting.restart", real: true });
+            }}
+          >
+            Make it the real meeting
+          </button>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -185,6 +242,7 @@ function ChairHeader({
       />
       <h1>{view.meeting.title}</h1>
       <PhaseBadge phase={phase} />
+      <PracticeBadge run={view.meeting.practiceRun} />
       {view.meeting.startedAt !== null && (
         <span className="tabular muted" title="Time in session">
           {formatDuration(elapsed(view.meeting.clock, now))}

@@ -393,6 +393,12 @@ label.inline input {
   text-align: center;
 }
 
+.practice-bar {
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+
 .progress {
   height: 6px;
   background: var(--surface-2);

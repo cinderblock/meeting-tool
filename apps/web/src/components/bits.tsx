@@ -189,6 +189,12 @@ export function PhaseBadge({ phase }: { phase: MeetingPhase }) {
   return <span className={`badge ${tone}`}>{PHASE_LABELS[phase]}</span>;
 }
 
+/** Marks a practice run everywhere, so nobody takes it for the real meeting. */
+export function PracticeBadge({ run }: { run: number | null }) {
+  if (run === null) return null;
+  return <span className="badge badge-warn">Practice run {run}</span>;
+}
+
 /** Remaining (for a limit) or elapsed time, with a progress bar. */
 export function TimeBar({
   clock,

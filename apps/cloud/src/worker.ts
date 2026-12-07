@@ -525,7 +525,9 @@ async function route(req: Request, env: Env): Promise<Response> {
     if (rest === "/api/meetings/active/log" && req.method === "GET") {
       const token =
         req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-      const record = await meeting.record(token);
+      const scope =
+        new URL(req.url).searchParams.get("scope") === "all" ? "all" : "run";
+      const record = await meeting.record(token, scope);
       if (!record) throw new HttpError(403, "Only the chair can do that.");
       return new Response(JSON.stringify(record, null, 2), {
         headers: {

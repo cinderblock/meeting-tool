@@ -39,6 +39,13 @@ password vault. Then, on the same computer:
    to turn the open join page off.
 5. Optionally paste a Slack incoming-webhook URL on the host console; vote results
    (question and totals, never names) are posted when a vote closes.
+6. Practise first. Every new meeting starts as **practice run 1**, marked on the
+   display, phones and console, with nothing posted to Slack. **Reset practice**
+   runs it again from the setup: the agenda (edits included), settings, slides and
+   timers stay; participants, the stack, votes, motions and check-in links are
+   cleared, and members join again. When it's ready, **Make it the real meeting**
+   does that once more, for good: its record then holds only the real meeting
+   (**Download every run** on the console keeps the practice runs too).
 
 | Path       | Who                           | What                                                                                   |
 | ---------- | ----------------------------- | -------------------------------------------------------------------------------------- |

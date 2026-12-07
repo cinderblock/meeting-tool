@@ -308,6 +308,20 @@ export class HostDb {
       .run(now, meetingId, participantId);
   }
 
+  /** Signs out every member of a meeting, and cancels their check-in links. */
+  endMeetingSessions(meetingId: Id, now: Millis) {
+    this.db.transaction(() => {
+      this.db
+        .query(
+          "UPDATE member_session SET revoked_at = ? WHERE meeting_id = ? AND revoked_at IS NULL",
+        )
+        .run(now, meetingId);
+      this.db
+        .query("DELETE FROM checkin_link WHERE meeting_id = ?")
+        .run(meetingId);
+    })();
+  }
+
   // ----------------------------------------------------------- check-in links
 
   /**

@@ -94,6 +94,11 @@ export function Join() {
   return (
     <main className="page">
       {status !== "open" && <div className="banner">Reconnecting…</div>}
+      {view && view.meeting.practiceRun !== null && (
+        <div className="banner">
+          Practice run {view.meeting.practiceRun}: nothing here counts.
+        </div>
+      )}
       {needsJoin && view?.meeting.config.joining === "links" ? (
         <div className="stack-v">
           <h1>{view.meeting.title}</h1>

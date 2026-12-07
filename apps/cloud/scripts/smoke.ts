@@ -765,6 +765,60 @@ try {
   await benC.connect();
   check(benC.tokenRejected, "a removed member's token no longer works");
 
+  // Practice: reset to run again, then make it the real meeting.
+  check(
+    chair.view?.meeting.practiceRun === 1,
+    "a new meeting is practice run 1",
+  );
+  const deeLink = await call<CheckinLinkResponse>(
+    `/m/${id}/api/checkin-links`,
+    { body: { name: "Dee", location: "room" }, token: chairPair.data.token },
+  );
+  const deeCode = new URLSearchParams(
+    new URL(deeLink.data.url).hash.slice(1),
+  ).get("checkin")!;
+  const agendaBefore = chair.view!.agenda.map((i) => i.id);
+  await chair.ok({ type: "meeting.restart", real: false });
+  await chair.until(
+    "starts practice run 2 with the same agenda and nobody in it",
+    (v) =>
+      v.meeting.practiceRun === 2 &&
+      v.meeting.phase === "not_started" &&
+      v.officer!.participants.length === 0 &&
+      JSON.stringify(v.agenda.map((i) => i.id)) ===
+        JSON.stringify(agendaBefore),
+  );
+  await anaC.until("is told the practice run was reset", () =>
+    Boolean(anaC.revoked?.includes("reset the practice run")),
+  );
+  anaC.close();
+  await anaC.connect();
+  check(
+    anaC.tokenRejected,
+    "a member's token from the last run no longer works",
+  );
+  check(
+    (await call(`/m/${id}/api/checkin`, { body: { code: deeCode } })).status ===
+      403,
+    "a check-in link from the last run no longer works",
+  );
+  await chair.ok({ type: "meeting.restart", real: true });
+  await display.until(
+    "shows the real meeting",
+    (v) => v.meeting.practiceRun === null,
+  );
+  const realRecord = await fetch(`${BASE}/m/${id}/api/meetings/active/log`, {
+    headers: { authorization: `Bearer ${chairPair.data.token}` },
+  });
+  const recordTypes = ((await realRecord.json()) as MeetingExport).events.map(
+    (e) => e.type,
+  );
+  check(
+    JSON.stringify(recordTypes) ===
+      JSON.stringify(["meeting.created", "meeting.restarted"]),
+    "the real meeting's record holds only the real meeting",
+  );
+
   for (const c of [chair, fac, anaC, benC, caiC, display]) c.close();
   console.log("\nAll checks passed.");
 } catch (err) {

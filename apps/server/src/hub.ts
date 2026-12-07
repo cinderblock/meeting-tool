@@ -7,6 +7,7 @@ import {
   type Id,
   type MeetingEvent,
   type MeetingExport,
+  type RecordScope,
   type MeetingState,
   type PublicInfo,
   type ServerMessage,
@@ -64,9 +65,9 @@ export class Hub {
     return this.engine.state;
   }
 
-  /** The full record, secret ballots included as an unordered list. */
-  export(): MeetingExport {
-    return this.engine.export(this.now());
+  /** The record, secret ballots included as an unordered list. */
+  export(scope: RecordScope): MeetingExport {
+    return this.engine.export(this.now(), scope);
   }
 
   private meetingPath(id: Id) {
@@ -118,6 +119,7 @@ export class Hub {
       if (e.type === "meeting.renamed")
         this.host.renameMeeting(this.state.id, e.title);
       if (e.type === "participant.removed") this.removeMember(e.id, e.at);
+      if (e.type === "meeting.restarted") this.restarted(e.practiceRun, e.at);
     }
     this.scheduleBroadcast();
     this.options.onEvents?.(decision.events, this.engine.state);
@@ -131,6 +133,21 @@ export class Hub {
       "An officer removed you from this meeting.",
       at,
     );
+  }
+
+  /** A new run cleared every participant: sign everyone out, links included. */
+  private restarted(practiceRun: number | null, at: number) {
+    this.host.endMeetingSessions(this.state.id, at);
+    const reason =
+      practiceRun === null
+        ? "Practice is over and the real meeting is about to begin. Please join again."
+        : "The officers reset the practice run. Please join again.";
+    for (const ws of this.sockets) {
+      if (ws.data.viewer?.kind === "member") {
+        this.send(ws, { t: "revoked", reason });
+        ws.data.viewer = { kind: "display" };
+      }
+    }
   }
 
   /** Ends every device session of a participant; their pages show `reason`. */

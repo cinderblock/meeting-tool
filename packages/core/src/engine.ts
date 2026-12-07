@@ -23,11 +23,24 @@ export interface EventStore {
   append(events: MeetingEvent[], secretBallots: SecretBallot[]): void;
 }
 
-/** The full record of a meeting, for download and audit. */
+/**
+ * Which part of the log to export: `run`, the current run alone (once the
+ * meeting is real, the real meeting's record); `all`, every practice run too.
+ */
+export type RecordScope = "run" | "all";
+
+/** The record of a meeting, for download and audit. */
 export interface MeetingExport {
   format: "meeting-tool/record@1";
   meetingId: Id;
   exportedAt: Millis;
+  scope: RecordScope;
+  /** The practice run exported, or `null` for the real meeting; with `all`, the current one. */
+  practiceRun: number | null;
+  /**
+   * With `run`, `meeting.created` and then the run from its `meeting.restarted`,
+   * which carries the setup it started from, so it replays on its own.
+   */
   events: LoggedEvent[];
   /** Secret ballots' choices, sorted so the order reveals nothing. */
   secretBallots: SecretBallot[];
@@ -63,7 +76,7 @@ export class MeetingEngine {
     return new MeetingEngine(store, state);
   }
 
-  /** Starts a meeting in an empty store. */
+  /** Starts a meeting in an empty store, in its first practice run. */
   static create(
     store: EventStore,
     meetingId: Id,
@@ -79,6 +92,7 @@ export class MeetingEngine {
           type: "meeting.created",
           meetingId,
           title,
+          practice: true,
           at,
           actor: { kind: "system" },
         },
@@ -134,12 +148,23 @@ export class MeetingEngine {
     return viewFor(this.current, viewer, this.ephemeral);
   }
 
-  export(now: Millis): MeetingExport {
-    const { events, secretBallots } = this.store.load();
+  export(now: Millis, scope: RecordScope = "run"): MeetingExport {
+    const log = this.store.load();
+    let { events, secretBallots } = log;
+    const restart = events.findLastIndex((e) => e.type === "meeting.restarted");
+    if (scope === "run" && restart > 0) {
+      events = [...events.slice(0, 1), ...events.slice(restart)];
+      const votes = new Set(
+        events.flatMap((e) => (e.type === "vote.opened" ? [e.vote.id] : [])),
+      );
+      secretBallots = secretBallots.filter((b) => votes.has(b.voteId));
+    }
     return {
       format: "meeting-tool/record@1",
       meetingId: this.current.id,
       exportedAt: now,
+      scope,
+      practiceRun: this.current.practiceRun,
       events,
       secretBallots: [...secretBallots].sort(
         (a, b) =>

@@ -11,6 +11,7 @@ import {
   type JoinResponse,
   type MeetingEvent,
   type MeetingExport,
+  type RecordScope,
   type OfficerRole,
   type PairResponse,
   type ServerMessage,
@@ -318,12 +319,15 @@ export class MeetingDO extends DurableObject<Env> {
     };
   }
 
-  /** The full record, for a chair's device token; `null` for anyone else. */
-  async record(token: string): Promise<MeetingExport | null> {
+  /** The record, for a chair's device token; `null` for anyone else. */
+  async record(
+    token: string,
+    scope: RecordScope,
+  ): Promise<MeetingExport | null> {
     const viewer = await this.authenticate(token);
     if (viewer.viewer.kind !== "officer" || viewer.viewer.role !== "chair")
       return null;
-    return this.meeting.export(Date.now());
+    return this.meeting.export(Date.now(), scope);
   }
 
   // --------------------------------------------------------------- sockets
@@ -426,12 +430,36 @@ export class MeetingDO extends DurableObject<Env> {
       );
       return;
     }
+    if (e.type === "meeting.restarted") {
+      this.restarted(e.practiceRun);
+      return;
+    }
     if (e.type !== "participant.removed") return;
     this.ctx.storage.sql.exec(
       "DELETE FROM checkin_link WHERE participant_id = ?",
       e.id,
     );
     this.signOutMember(e.id, "An officer removed you from this meeting.");
+  }
+
+  /** A new run cleared every participant: sign everyone out, links included. */
+  private restarted(practiceRun: number | null) {
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec("DELETE FROM checkin_link");
+      this.ctx.storage.sql.exec("DELETE FROM member_token");
+    });
+    const reason =
+      practiceRun === null
+        ? "Practice is over and the real meeting is about to begin. Please join again."
+        : "The officers reset the practice run. Please join again.";
+    for (const ws of this.ctx.getWebSockets()) {
+      if (attachment(ws).viewer?.kind !== "member") continue;
+      send(ws, { t: "revoked", reason });
+      ws.serializeAttachment({
+        viewer: { kind: "display" },
+        userId: null,
+      } satisfies Attachment);
+    }
   }
 
   /** Ends every device session of a participant; their pages show `reason`. */

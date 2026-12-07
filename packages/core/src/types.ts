@@ -370,6 +370,11 @@ export interface MeetingState {
   id: Id;
   title: string;
   createdAt: Millis;
+  /**
+   * Which practice run this is, from 1, or `null` for the real meeting. A chair
+   * resets practice to run again from the setup, then makes it real for good.
+   */
+  practiceRun: number | null;
   phase: MeetingPhase;
   startedAt: Millis | null;
   endedAt: Millis | null;

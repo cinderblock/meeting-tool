@@ -1,8 +1,9 @@
 import { startClock, stopClock, stoppedClock } from "./clock.ts";
-import type { MeetingEvent, SecretBallot } from "./events.ts";
+import type { MeetingEvent, MeetingSetup, SecretBallot } from "./events.ts";
 import { emptyMotionBook, reduceMotions } from "./motions.ts";
 import {
   DEFAULT_CONFIG,
+  type AgendaItem,
   type HandCount,
   type Id,
   type MeetingState,
@@ -12,11 +13,17 @@ import {
 } from "./types.ts";
 import { actorName, emptyTally } from "./vote.ts";
 
-export function emptyMeeting(id: Id, title: string, at: Millis): MeetingState {
+export function emptyMeeting(
+  id: Id,
+  title: string,
+  at: Millis,
+  practiceRun: number | null = null,
+): MeetingState {
   return {
     id,
     title,
     createdAt: at,
+    practiceRun,
     phase: "not_started",
     startedAt: null,
     endedAt: null,
@@ -45,6 +52,81 @@ export function emptyMeeting(id: Id, title: string, at: Millis): MeetingState {
 }
 
 /**
+ * A fresh run of the meeting from its setup: what officers prepared stays,
+ * everything that happened in the run (participants, stack, votes, motions,
+ * clocks) is gone, and every agenda item is pending again.
+ */
+function fromSetup(
+  s: MeetingState,
+  setup: MeetingSetup,
+  practiceRun: number | null,
+): MeetingState {
+  const fresh = emptyMeeting(s.id, setup.title, s.createdAt, practiceRun);
+  return {
+    ...fresh,
+    config: setup.config,
+    agendaOrder: setup.agenda.map((i) => i.id),
+    agenda: Object.fromEntries(
+      setup.agenda.map((i) => [
+        i.id,
+        {
+          ...i,
+          status: "pending",
+          clock: stoppedClock(),
+          stackOpen: true,
+        } satisfies AgendaItem,
+      ]),
+    ),
+    timers: Object.fromEntries(
+      setup.timers.map((t) => [t.id, { ...t, clock: stoppedClock() }]),
+    ),
+    decks: Object.fromEntries(setup.decks.map((d) => [d.id, d])),
+    deckOrder: setup.decks.map((d) => d.id),
+    display: { ...fresh.display, ...setup.display },
+  };
+}
+
+/** What officers prepared, from the current state: see `MeetingSetup`. */
+export function setupOf(s: MeetingState): MeetingSetup {
+  return {
+    title: s.title,
+    config: s.config,
+    agenda: s.agendaOrder.flatMap((id) => {
+      const i = s.agenda[id];
+      if (!i) return [];
+      const {
+        id: _,
+        title,
+        kind,
+        notes,
+        plannedMs,
+        speakerLimitMs,
+        debateMode,
+      } = i;
+      return [
+        { id, title, kind, notes, plannedMs, speakerLimitMs, debateMode },
+      ];
+    }),
+    decks: s.deckOrder.flatMap((id) => {
+      const d = s.decks[id];
+      return d ? [{ ...d, presenterId: null }] : [];
+    }),
+    timers: Object.values(s.timers).map(
+      ({ id, label, durationMs, itemId }) => ({
+        id,
+        label,
+        durationMs,
+        itemId,
+      }),
+    ),
+    display: {
+      message: s.display.message,
+      showJoinCode: s.display.showJoinCode,
+    },
+  };
+}
+
+/**
  * Folds a whole log, then the secret ballots kept beside it. The first event
  * must be `meeting.created`.
  */
@@ -55,7 +137,12 @@ export function replay(
   let state: MeetingState | null = null;
   for (const event of events) {
     if (event.type === "meeting.created") {
-      state = emptyMeeting(event.meetingId, event.title, event.at);
+      state = emptyMeeting(
+        event.meetingId,
+        event.title,
+        event.at,
+        event.practice ? 1 : null,
+      );
     } else if (state) {
       state = reduce(state, event);
     }
@@ -91,6 +178,8 @@ function applyEvent(s: MeetingState, e: MeetingEvent): MeetingState {
       const motions = reduceMotions(s.motions, e);
       return motions === s.motions ? s : { ...s, motions };
     }
+    case "meeting.restarted":
+      return fromSetup(s, e.setup, e.practiceRun);
     case "meeting.renamed":
       return { ...s, title: e.title };
     case "meeting.configured":

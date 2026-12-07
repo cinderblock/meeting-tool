@@ -346,6 +346,18 @@
   grid-template-columns: 1fr 1.6fr;
 }
 
+.d-practice {
+  position: fixed;
+  top: 0.8em;
+  left: 0.8em;
+  background: var(--warn);
+  color: #fff;
+  padding: 0.4em 0.8em;
+  border-radius: 0.4em;
+  font-weight: 700;
+  font-size: 0.9em;
+}
+
 .d-offline {
   position: fixed;
   top: 0.8em;

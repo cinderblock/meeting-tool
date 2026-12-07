@@ -43,13 +43,42 @@ export interface NewParticipant {
 export type ParticipantChanges = Partial<Omit<NewParticipant, "id">>;
 
 /**
+ * What officers prepared before the meeting, as it stood when a practice run
+ * ended: carried whole in `meeting.restarted`, so the next run starts from it.
+ */
+export interface MeetingSetup {
+  title: string;
+  config: MeetingConfig;
+  agenda: (NewAgendaItem & { debateMode: boolean })[];
+  /** Presenters are participants, so they're cleared with everyone else. */
+  decks: DeckInfo[];
+  timers: {
+    id: Id;
+    label: string;
+    durationMs: number | null;
+    itemId: Id | null;
+  }[];
+  display: Pick<DisplayState, "message" | "showJoinCode">;
+}
+
+/**
  * Everything that can happen in a meeting, as recorded in its log. Events are
  * facts: `reduce` applies them without re-validating, so all checking happens
  * in `decide` before an event is written. Never change the meaning of an
  * existing event type; add a new one.
  */
 export type EventBody =
-  | { type: "meeting.created"; meetingId: Id; title: string }
+  /** `practice`: the meeting starts in practice run 1. Absent in older records: real. */
+  | { type: "meeting.created"; meetingId: Id; title: string; practice?: true }
+  /**
+   * A practice run ended and the meeting starts over from `setup`: the next
+   * practice run, or, when `practiceRun` is null, the real meeting.
+   */
+  | {
+      type: "meeting.restarted";
+      practiceRun: number | null;
+      setup: MeetingSetup;
+    }
   | { type: "meeting.renamed"; title: string }
   | { type: "meeting.configured"; config: Partial<MeetingConfig> }
   | { type: "meeting.started" }

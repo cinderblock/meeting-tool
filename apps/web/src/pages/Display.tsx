@@ -17,7 +17,13 @@ import {
   type VoteView,
   VOTE_CHOICES,
 } from "@meeting/core";
-import { Person, PhaseBadge, Qr, ReasonBadges } from "../components/bits.tsx";
+import {
+  Person,
+  PhaseBadge,
+  PracticeBadge,
+  Qr,
+  ReasonBadges,
+} from "../components/bits.tsx";
 import {
   CHOICE_LABELS,
   ResultBadge,
@@ -89,6 +95,11 @@ export function Display() {
     return (
       <div className="display d-slides">
         {status !== "open" && <div className="d-offline">Reconnecting…</div>}
+        {view.meeting.practiceRun !== null && (
+          <div className="d-practice">
+            Practice run {view.meeting.practiceRun}
+          </div>
+        )}
         <Suspense fallback={null}>
           <SlideStage presentation={presentation} />
         </Suspense>
@@ -128,6 +139,7 @@ function TopBar({ view, now }: { view: MeetingView; now: number }) {
         {view.meeting.title}
       </div>
       <PhaseBadge phase={view.meeting.phase} />
+      <PracticeBadge run={view.meeting.practiceRun} />
       <div className="spacer" />
       {view.meeting.startedAt !== null && (
         <div className="d-clock" title="Time in session">

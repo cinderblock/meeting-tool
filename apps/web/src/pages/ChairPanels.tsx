@@ -1104,15 +1104,18 @@ export function MeetingPanel({
   showToast: (m: string) => void;
 }) {
   const [title, setTitle] = useState("");
-  async function exportLog() {
-    const res = await fetch(at("/api/meetings/active/log"), {
+  async function exportLog(scope: "run" | "all") {
+    const res = await fetch(at(`/api/meetings/active/log?scope=${scope}`), {
       headers: { authorization: `Bearer ${token}` },
     });
     if (!res.ok) return showToast("Export failed.");
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement("a");
     a.href = url;
-    a.download = `meeting-${view.meeting.id}.json`;
+    const run = view.meeting.practiceRun;
+    a.download = `meeting-${view.meeting.id}${
+      scope === "all" ? "-all-runs" : run === null ? "" : `-practice-${run}`
+    }.json`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -1120,7 +1123,14 @@ export function MeetingPanel({
     <details className="card">
       <summary>Meeting</summary>
       <div className="stack-v" style={{ marginTop: "0.75rem" }}>
-        <button onClick={exportLog}>Download the full record (JSON)</button>
+        <button onClick={() => exportLog("run")}>
+          {view.meeting.practiceRun === null
+            ? "Download the record (JSON)"
+            : `Download practice run ${view.meeting.practiceRun} (JSON)`}
+        </button>
+        <button className="btn-small" onClick={() => exportLog("all")}>
+          Download every run, practice included (JSON)
+        </button>
         {CLOUD ? (
           <a className="small" href="/meetings">
             Your meetings, officers and new meetings

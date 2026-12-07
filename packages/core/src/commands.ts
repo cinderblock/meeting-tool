@@ -99,6 +99,8 @@ export const CommandSchema = v.variant("type", [
   cmd("meeting.recess", {}),
   cmd("meeting.resume", {}),
   cmd("meeting.end", {}),
+  /** Ends a practice run: the next one (`real: false`), or the real meeting. */
+  cmd("meeting.restart", { real: v.boolean() }),
 
   cmd("agenda.add", {
     title: name,
@@ -325,6 +327,7 @@ export const PERMISSIONS: Record<CommandType, "chair" | "officer" | "member"> =
     "meeting.configure": "chair",
     "meeting.start": "chair",
     "meeting.end": "chair",
+    "meeting.restart": "chair",
     "meeting.recess": "officer",
     "meeting.resume": "officer",
     "agenda.add": "chair",

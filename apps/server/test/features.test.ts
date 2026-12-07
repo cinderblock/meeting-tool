@@ -54,6 +54,29 @@ function fakeSlack() {
 }
 
 describe("voting end to end", () => {
+  test("a practice vote posts nothing to Slack", async () => {
+    const { base, app } = bootTracked();
+    const slack = fakeSlack();
+    app.host.setSetting("slack.webhook", slack.url);
+    const chair = await Client.connect(base, await pairChair(base));
+    await joinAs(base, "Ana");
+    await chair.until((v) => v.officer!.participants.length === 1);
+    await chair.run({
+      type: "participant.credential",
+      id: chair.view!.officer!.participants[0]!.id,
+      voting: true,
+    });
+    await chair.run({ type: "meeting.start" });
+    const opened = await chair.run({ type: "vote.open", question: "Practice" });
+    expect(opened.ok).toBe(true);
+    await chair.until((v) => v.vote?.status === "open");
+    const voteId = chair.view!.vote!.id;
+    expect((await chair.run({ type: "vote.close", voteId })).ok).toBe(true);
+    await chair.until((v) => v.vote?.status === "closed");
+    await Bun.sleep(300);
+    expect(slack.received).toEqual([]);
+  });
+
   test("credential, vote, close: the display sees counts, then the result; Slack gets it", async () => {
     const { base, app } = bootTracked();
     const slack = fakeSlack();
@@ -61,6 +84,10 @@ describe("voting end to end", () => {
     app.host.setSetting("slack.webhook", slack.url);
 
     const chair = await Client.connect(base, await pairChair(base));
+    // Only the real meeting's results go to Slack.
+    expect((await chair.run({ type: "meeting.restart", real: true })).ok).toBe(
+      true,
+    );
     const ana = await Client.connect(base, await joinAs(base, "Ana"));
     const ben = await Client.connect(base, await joinAs(base, "Ben"));
     const display = await Client.connect(base, null);
@@ -124,6 +151,7 @@ describe("voting end to end", () => {
     first.app.host.setSetting("slack.webhook", slack.url);
     const chairToken = await pairChair(first.base);
     const chair = await Client.connect(first.base, chairToken);
+    await chair.run({ type: "meeting.restart", real: true });
     const ana = await Client.connect(
       first.base,
       await joinAs(first.base, "Ana"),

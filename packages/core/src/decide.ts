@@ -1,6 +1,7 @@
 import { PERMISSIONS, type Command } from "./commands.ts";
 import type { EventBody, MeetingEvent, SecretBallot } from "./events.ts";
 import { decideMotion } from "./motions.ts";
+import { setupOf } from "./reduce.ts";
 import { Refusal, refuse } from "./refusal.ts";
 import {
   firstSlide,
@@ -79,7 +80,8 @@ function decideBodies(
   if (
     s.phase === "ended" &&
     !c.type.startsWith("display.") &&
-    c.type !== "presentation.stop"
+    c.type !== "presentation.stop" &&
+    c.type !== "meeting.restart"
   ) {
     refuse("This meeting has ended.");
   }
@@ -154,6 +156,18 @@ function decideBodies(
       return [{ type: "meeting.resumed" }];
     case "meeting.end":
       return [{ type: "meeting.ended" }];
+    case "meeting.restart": {
+      const run = s.practiceRun;
+      if (run === null)
+        return refuse("This is the real meeting. It can't be reset.");
+      return [
+        {
+          type: "meeting.restarted",
+          practiceRun: c.real ? null : run + 1,
+          setup: setupOf(s),
+        },
+      ];
+    }
 
     case "agenda.add":
       return [
