@@ -61,7 +61,9 @@ aside: fixes made during a practice run wouldn't carry back to the real meeting.
 5. [x] Tests: core (4 new), server (`practice.test.ts`, Slack tests use a real
    meeting, a practice vote posts nothing), cloud smoke (reset and real). All pass:
    `bun test` 165, layout e2e 25, slides e2e.
-6. [ ] Redeploy to the test site, with the user's yes.
+6. [x] Redeployed master `fa5a146` to the test site, with the user's yes ("Deploy"),
+       2026-12-06 9:20 PM PST (2026-12-07 05:20Z): version
+       `315d744d-e841-4060-b3f8-88de631cddaa`. No migrations were pending.
 
 ## Open questions
 

@@ -71,6 +71,8 @@ desk hands out.
           2026-12-06 10:12 PM PST.
    Redeployed master `1f1112d` (with motions), 2026-12-06 2:46 PM PST (22:46Z):
    version `b691865b-b5d8-40a7-845f-129dca5d6eb2`, with the user's yes.
+   Redeployed master `fa5a146` (practice runs), 2026-12-06 9:20 PM PST (2026-12-07
+   05:20Z): version `315d744d-e841-4060-b3f8-88de631cddaa`, with the user's yes.
 5. [~] The user registered a passkey (2026-12-04). Next: the user's dry run on the live
        site (meeting, display, check-in on an iPhone, stack, motion, vote), then officers.
 
