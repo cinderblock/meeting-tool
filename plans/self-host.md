@@ -85,13 +85,16 @@ Worktree: `C:\Users\camer\git\svdsa\meeting-tool-selfhost`, branch `self-host`.
 3. [x] Web: the account page and the officer console's sign-in work on the server.
 4. [x] Trusted proxies and `/health`. Tests.
 5. [x] Dockerfile, compose example with Caddy, nginx snippet, README.
-6. [ ] Image workflow written and linted; **first run waits on merging to `master`
-       and pushing** (needs the user's yes), then check the GHCR package is public.
+6. [x] Image workflow: first run on `master` 445b95d passed (2026-12-06 11:37 PM PST);
+       the GHCR package is public and linked to the repo, `edge` has amd64 and arm64,
+       an anonymous pull runs, `gh attestation verify` passes. `v0.1.0` tagged on
+       22af4f7: `0.1.0`, `0.1` and `latest` published, and `latest` reports
+       `meeting-server v0.1.0`.
 7. [x] Gemini review of the README's new self-hosting section (public-facing copy):
        applied (when to trust a proxy, run-from-folder, TZ, UDP 443, what /data holds,
        the operator commands in Docker, the options table).
-8. [ ] Merge `self-host` into `master`; redeploy the Cloudflare host for the renamed
-       `/api/accounts` routes (needs the user's yes).
+8. [x] Merged into `master` (445b95d) and pushed; the Cloudflare host redeployed with
+       the `/api/accounts` routes (version `d318f9c6`), with the user's yes.
 
 ## Findings
 
