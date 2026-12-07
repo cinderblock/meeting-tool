@@ -23,6 +23,7 @@ import {
 } from "../components/bits.tsx";
 import { useNow, type Connection } from "../lib/connection.ts";
 import { at, CLOUD } from "../lib/base.ts";
+import { useAccountsEnabled } from "../lib/passkey.ts";
 import { api } from "../lib/session.ts";
 
 const KINDS: { value: AgendaKind; label: string }[] = [
@@ -1104,6 +1105,7 @@ export function MeetingPanel({
   showToast: (m: string) => void;
 }) {
   const [title, setTitle] = useState("");
+  const accounts = useAccountsEnabled();
   async function exportLog(scope: "run" | "all") {
     const res = await fetch(at(`/api/meetings/active/log?scope=${scope}`), {
       headers: { authorization: `Bearer ${token}` },
@@ -1136,41 +1138,48 @@ export function MeetingPanel({
             Your meetings, officers and new meetings
           </a>
         ) : (
-          <form
-            className="stack-v"
-            style={{ gap: "0.5rem" }}
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (
-                !confirmTwice(
-                  "Start a new meeting? Members will need to join again.",
+          <>
+            {accounts && (
+              <a className="small" href="/meetings">
+                Officers, invites and your devices
+              </a>
+            )}
+            <form
+              className="stack-v"
+              style={{ gap: "0.5rem" }}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (
+                  !confirmTwice(
+                    "Start a new meeting? Members will need to join again.",
+                  )
                 )
-              )
-                return;
-              try {
-                await api("/api/meetings", { body: { title }, token });
-                setTitle("");
-              } catch (err) {
-                showToast((err as Error).message);
-              }
-            }}
-          >
-            <label>
-              Start a new meeting
-              <input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="General meeting, November"
-                maxLength={80}
-                required
-              />
-            </label>
-            <button>Start new meeting</button>
-            <p className="small faint">
-              The current meeting's record is kept on this computer. Officer
-              devices stay paired.
-            </p>
-          </form>
+                  return;
+                try {
+                  await api("/api/meetings", { body: { title }, token });
+                  setTitle("");
+                } catch (err) {
+                  showToast((err as Error).message);
+                }
+              }}
+            >
+              <label>
+                Start a new meeting
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="General meeting, November"
+                  maxLength={80}
+                  required
+                />
+              </label>
+              <button>Start new meeting</button>
+              <p className="small faint">
+                The current meeting's record is kept on this computer. Officer
+                devices stay paired.
+              </p>
+            </form>
+          </>
         )}
       </div>
     </details>

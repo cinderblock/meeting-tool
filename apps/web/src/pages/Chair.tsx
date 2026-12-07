@@ -22,6 +22,7 @@ import {
 import { useConnection, useNow, type Connection } from "../lib/connection.ts";
 import { useLayoutWatch } from "../lib/layout.ts";
 import { CLOUD, at } from "../lib/base.ts";
+import { useAccountsEnabled } from "../lib/passkey.ts";
 import { api, useToken } from "../lib/session.ts";
 import {
   AgendaPanel,
@@ -49,8 +50,11 @@ export function Chair() {
   const [toast, showToast] = useToast();
   const [mode, setMode] = useConsoleMode();
   useLayoutWatch(conn, "chair");
+  const accounts = useAccountsEnabled();
 
-  if (CLOUD && (!token || tokenRejected || revoked)) {
+  if (accounts === undefined && !token)
+    return <main className="page empty">Loading…</main>;
+  if (accounts && (!token || tokenRejected || revoked)) {
     return (
       <AccountPairing
         notice={
@@ -698,6 +702,8 @@ function AccountPairing({
       )}
       <p className="muted small">
         <a href="/meetings">Your meetings</a>
+        {!CLOUD &&
+          " · On the meeting computer, the host console can pair this device instead."}
       </p>
     </main>
   );

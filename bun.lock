@@ -40,9 +40,14 @@
     "apps/server": {
       "name": "@meeting/server",
       "dependencies": {
+        "@meeting/accounts": "workspace:*",
         "@meeting/core": "workspace:*",
         "@meeting/slideshow": "workspace:*",
+        "drizzle-orm": "^0.45.4",
         "valibot": "^1.5.0",
+      },
+      "devDependencies": {
+        "drizzle-kit": "^0.31.11",
       },
     },
     "apps/web": {

@@ -1,6 +1,10 @@
-import { resolve } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { DEVICE_TTL_MS, INVITE_TTL_MS } from "@meeting/accounts";
+import { accountsDb, Links, Officers } from "./accounts.ts";
 import { startServer } from "./app.ts";
+import { HostDb } from "./hostdb.ts";
 import { lanUrls } from "./net.ts";
 import type { WebAssets } from "./web.ts";
 
@@ -12,11 +16,147 @@ export interface Build {
   version: string;
 }
 
+/**
+ * A fixed public address: HTTPS, since phones only get HTTPS, or plain HTTP to
+ * localhost for development (browsers treat it as secure, so passkeys work).
+ */
+function publicUrlOption(value: string | undefined): string | null {
+  const url = value?.replace(/\/$/, "") ?? null;
+  if (
+    url &&
+    !url.startsWith("https://") &&
+    !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url)
+  ) {
+    console.error(
+      "--public-url must be an https:// address: phones only get HTTPS.",
+    );
+    process.exit(2);
+  }
+  return url;
+}
+
+/** The host database, for the commands that work on the data folder directly. */
+function openHost(data: string): HostDb {
+  const dir = resolve(data);
+  mkdirSync(dir, { recursive: true });
+  return new HostDb(join(dir, "host.sqlite"));
+}
+
+const dataOption = (build: Build) => ({
+  type: "string" as const,
+  default: process.env.MEETING_DATA ?? build.defaultData,
+});
+
+const USAGE = `Usage:
+  meeting-server [--data <dir>] [--port <n>] [--host <addr>] [--public-url <https://...>] ...
+  meeting-server invite [--name <name>] [--role chair|facilitator] [--device <account id>]
+  meeting-server accounts
+
+Run invite and accounts with the same --data and --public-url as the server
+(or MEETING_DATA and MEETING_PUBLIC_URL). See the README.`;
+
 /** The server's command line, shared by `bun src/main.ts` and the binary. */
 export function main(build: Build) {
+  const command = process.argv[2];
+  if (command === "invite") return invite(build);
+  if (command === "accounts") return listAccounts(build);
+  if (command === "help" || command === "--help") {
+    console.log(USAGE);
+    process.exit(0);
+  }
+  serve(build);
+}
+
+/**
+ * The operator's way in: a registration link, straight into the data folder.
+ * That's how the first chair gets an account, and how someone locked out of
+ * theirs gets a new passkey (`--device`). Prints the link once; only its hash
+ * is stored.
+ */
+function invite(build: Build) {
+  const { values } = parseArgs({
+    args: process.argv.slice(3),
+    options: {
+      data: dataOption(build),
+      "public-url": { type: "string", default: process.env.MEETING_PUBLIC_URL },
+      name: { type: "string" },
+      role: { type: "string", default: "chair" },
+      device: { type: "string" },
+    },
+  });
+  const publicUrl = publicUrlOption(values["public-url"]);
+  if (!publicUrl) {
+    console.error(
+      "Accounts need the server's public address: --public-url or MEETING_PUBLIC_URL.",
+    );
+    process.exit(2);
+  }
+  const role = values.role;
+  if (role !== "chair" && role !== "facilitator") {
+    console.error("--role is chair or facilitator.");
+    process.exit(2);
+  }
+  const host = openHost(values.data);
+  const db = accountsDb(host);
+  const links = new Links(db, new URL(publicUrl).origin);
+  if (values.device) {
+    const account = new Officers(db)
+      .accounts()
+      .find((a) => a.id === values.device);
+    if (!account) {
+      console.error(
+        `No account ${values.device}. \`meeting-server accounts\` lists them.`,
+      );
+      process.exit(1);
+    }
+    const link = links.issue({
+      kind: "device",
+      userId: account.id,
+      createdBy: null,
+      ttlMs: DEVICE_TTL_MS,
+    });
+    printLink(`A new passkey for ${account.name}`, link);
+  } else {
+    const link = links.issue({
+      kind: "invite",
+      name: values.name ?? null,
+      role,
+      createdBy: null,
+      ttlMs: INVITE_TTL_MS,
+    });
+    printLink(
+      `Registration link for ${values.name ?? "a new officer"} (${role})`,
+      link,
+    );
+  }
+  host.close();
+}
+
+function printLink(what: string, link: { url: string; expiresAt: number }) {
+  const until = new Date(link.expiresAt).toLocaleString(undefined, {
+    timeZoneName: "short",
+  });
+  console.log(`\n${what}, valid until ${until}:\n\n  ${link.url}\n`);
+}
+
+/** Every account, with its id and role, for `invite --device`. */
+function listAccounts(build: Build) {
+  const { values } = parseArgs({
+    args: process.argv.slice(3),
+    options: { data: dataOption(build) },
+  });
+  const host = openHost(values.data);
+  const accounts = new Officers(accountsDb(host)).accounts();
+  host.close();
+  if (accounts.length === 0) console.log("No accounts yet.");
+  for (const a of accounts)
+    console.log(`${a.id}  ${a.role ?? "(not an officer)"}  ${a.name}`);
+}
+
+function serve(build: Build) {
   const { values } = parseArgs({
     options: {
-      data: { type: "string", default: build.defaultData },
+      data: dataOption(build),
       version: { type: "boolean", default: false },
       port: { type: "string", default: process.env.MEETING_PORT ?? "7790" },
       host: { type: "string" },
@@ -31,13 +171,7 @@ export function main(build: Build) {
     process.exit(0);
   }
 
-  const publicUrl = values["public-url"]?.replace(/\/$/, "") ?? null;
-  if (publicUrl && !publicUrl.startsWith("https://")) {
-    console.error(
-      "--public-url must be an https:// address: phones only get HTTPS.",
-    );
-    process.exit(2);
-  }
+  const publicUrl = publicUrlOption(values["public-url"]);
   const insecureLan = values["insecure-lan"];
   // Loopback only by default: other devices arrive through cloudflared or a
   // local HTTPS proxy, both of which connect from this machine.

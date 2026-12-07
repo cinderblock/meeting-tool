@@ -13,8 +13,15 @@ import type {
   SlackStatus,
 } from "@meeting/core";
 import { MAX_BUNDLE_BYTES } from "@meeting/slideshow/bundle";
+import {
+  accountRoute,
+  pairAccount,
+  type AccountContext,
+} from "./accountRoutes.ts";
+import { serverAccounts } from "./accounts.ts";
 import { DeckFiles } from "./decks.ts";
 import { HostDb } from "./hostdb.ts";
+import { body, fail, HttpError, json } from "./http.ts";
 import { Hub, type SocketData } from "./hub.ts";
 import {
   clientAddress,
@@ -72,10 +79,14 @@ const CheckinLinkSchema = v.union([
 const CheckinSchema = v.strictObject({
   code: v.pipe(v.string(), v.minLength(20), v.maxLength(200)),
 });
-const PairSchema = v.strictObject({
-  code: v.pipe(v.string(), v.minLength(10), v.maxLength(100)),
-  deviceName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60)),
-});
+const PairSchema = v.union([
+  v.strictObject({
+    code: v.pipe(v.string(), v.minLength(10), v.maxLength(100)),
+    deviceName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60)),
+  }),
+  // No code: the signed-in account's (see accountRoutes.ts).
+  v.strictObject({}),
+]);
 const RecoverSchema = v.strictObject({
   recoveryCode: v.pipe(v.string(), v.maxLength(100)),
 });
@@ -105,34 +116,6 @@ const ScreensSchema = v.strictObject({
 const SlackSchema = v.strictObject({
   webhookUrl: v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(500))),
 });
-
-const json = (body: unknown, status = 200) => Response.json(body, { status });
-const fail = (error: string, status: number) => json({ error }, status);
-
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-async function body<T>(
-  req: Request,
-  schema: v.GenericSchema<unknown, T>,
-): Promise<T> {
-  let raw: unknown;
-  try {
-    raw = await req.json();
-  } catch {
-    throw new HttpError(400, "Expected a JSON body.");
-  }
-  const result = v.safeParse(schema, raw);
-  if (!result.success)
-    throw new HttpError(400, result.issues[0]?.message ?? "Invalid request.");
-  return result.output;
-}
 
 export function startServer(options: ServerOptions) {
   mkdirSync(join(options.dataDir, "meetings"), { recursive: true });
@@ -185,6 +168,15 @@ export function startServer(options: ServerOptions) {
       }
     },
   });
+
+  // Passkey accounts need a fixed hostname; see accounts.ts.
+  const accountContext: AccountContext = {
+    accounts: options.publicUrl
+      ? serverAccounts(host, options.publicUrl)
+      : null,
+    hub,
+    host,
+  };
 
   let lastJoinUrl: string | null = null;
   const tunnel: TunnelManager = new TunnelManager({
@@ -381,7 +373,10 @@ export function startServer(options: ServerOptions) {
     if (path === "/api/pair" && method === "POST") {
       if (!pairLimit.allow(ip))
         return fail("Too many attempts. Wait a minute.", 429);
-      const { code, deviceName } = await body(req, PairSchema);
+      const pairing = await body(req, PairSchema);
+      if (!("code" in pairing))
+        return json(await pairAccount(req, accountContext));
+      const { code, deviceName } = pairing;
       const redeemed = host.redeemPairingCode(code, deviceName, Date.now());
       if (!redeemed)
         return fail("That pairing code is invalid, used, or expired.", 403);
@@ -489,6 +484,9 @@ export function startServer(options: ServerOptions) {
         },
       });
     }
+
+    const accountResponse = await accountRoute(req, path, accountContext);
+    if (accountResponse) return accountResponse;
 
     // ------------------------------------------------- host machine only
     if (path.startsWith("/api/host")) {

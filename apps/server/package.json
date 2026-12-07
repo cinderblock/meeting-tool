@@ -5,11 +5,17 @@
   "type": "module",
   "scripts": {
     "dev": "cd ../.. && bun --watch apps/server/src/main.ts --data ./data",
-    "start": "cd ../.. && bun apps/server/src/main.ts --data ./data"
+    "start": "cd ../.. && bun apps/server/src/main.ts --data ./data",
+    "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@meeting/accounts": "workspace:*",
     "@meeting/core": "workspace:*",
     "@meeting/slideshow": "workspace:*",
+    "drizzle-orm": "^0.45.4",
     "valibot": "^1.5.0"
+  },
+  "devDependencies": {
+    "drizzle-kit": "^0.31.11"
   }
 }

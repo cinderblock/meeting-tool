@@ -1,10 +1,12 @@
 // Passkeys, on either host: better-auth's passkey endpoints, driven with
 // SimpleWebAuthn in the browser. Accounts have nothing else: no password, no email.
+import { useEffect, useState } from "react";
 import {
   startAuthentication,
   startRegistration,
   WebAuthnError,
 } from "@simplewebauthn/browser";
+import { CLOUD } from "./base.ts";
 
 /** better-auth's endpoints answer errors as `{ message }`, not `{ error }`. */
 export async function authCall<T>(
@@ -82,3 +84,22 @@ export async function signInWithPasskey() {
 }
 
 export const signOut = () => authCall("/api/auth/sign-out", { body: {} });
+
+/**
+ * Whether this host has passkey accounts: always on the Cloudflare host; on the
+ * server, only when it has a fixed public address (otherwise officers pair from
+ * the host console). Undefined until known.
+ */
+export function useAccountsEnabled(): boolean | undefined {
+  const [enabled, setEnabled] = useState<boolean | undefined>(
+    CLOUD ? true : undefined,
+  );
+  useEffect(() => {
+    if (CLOUD) return;
+    fetch("/api/accounts/me").then(
+      (res) => setEnabled(res.status !== 404),
+      () => setEnabled(false),
+    );
+  }, []);
+  return enabled;
+}
