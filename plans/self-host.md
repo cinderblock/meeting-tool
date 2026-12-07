@@ -13,10 +13,11 @@ Worktree: `C:\Users\camer\git\svdsa\meeting-tool-selfhost`, branch `self-host`.
   2026-12-06). Order: passkeys in the server, then trusted proxy, first-officer
   bootstrap and `/health`, then the image and its workflow (user, 2026-12-06: "yes").
 - Registration links and passkeys, no passwords, no email (user, 2026-11-22).
-- Image: GHCR `ghcr.io/cinderblock/meeting-tool`, native amd64 and arm64 builds in the
-  public repo's Actions, the compiled binary on distroless, provenance and SBOM
-  attestations, `/data` volume, Caddy compose example, nginx snippet (proposed
-  2026-12-06, approved with the order above).
+- Image: GHCR `ghcr.io/cinderblock/meeting-tool`, amd64 and arm64 built in the public
+  repo's Actions, the compiled binary on distroless, provenance and SBOM attestations,
+  `/data` volume, Caddy compose example, nginx snippet (proposed 2026-12-06, approved
+  with the order above). Built by cross-compiling on one runner rather than the
+  proposed native job per architecture: same result, no merge job (see Findings).
 
 ## Design
 
@@ -61,27 +62,59 @@ Worktree: `C:\Users\camer\git\svdsa\meeting-tool-selfhost`, branch `self-host`.
 
 ### Container
 
-- Multi-stage `Dockerfile`: Bun builds the web app and compiles the server for the
-  build machine's architecture; the result runs on distroless `cc`, as non-root, with
-  `/data` as a volume, `--host 0.0.0.0`, the managed tunnel off.
+- Multi-stage `Dockerfile`: the build stage runs on the builder's platform, builds the
+  web app and cross-compiles the server for each target (`linux-x64-baseline`, so
+  CPUs without AVX2 work, and `linux-arm64`); the result runs on
+  `gcr.io/distroless/cc-debian13:nonroot` with `/data` as a volume and
+  `MEETING_HOST=0.0.0.0`. The tunnel only starts from the host console, which no one
+  can reach in a container.
 - `meeting-server health` subcommand for the image's `HEALTHCHECK` (no shell or curl
   in distroless).
-- Workflow: on pushes to `master` (`edge`) and `v*` tags (`1.2.3`, `1.2`, `latest`);
-  one native job per architecture pushing by digest, then a job that merges the
-  manifest list and attests it.
+- Workflow (`.github/workflows/image.yml`): pushes to `master` give `edge`, `v*` tags
+  give `1.2.3`, `1.2`, `1` (not for `0.x`) and `latest`; pull requests touching the
+  image build it without pushing. One job, both platforms, GHA cache, buildx
+  provenance and SBOM, then `actions/attest@v4` (the `attest-build-provenance`
+  README says new setups should use it).
 
 ## Steps
 
-1. [ ] `packages/accounts`, the Cloudflare host moved onto it, routes renamed to
+1. [x] `packages/accounts`, the Cloudflare host moved onto it, routes renamed to
        `/api/accounts`; the web app follows. Cloud smoke test passes.
-2. [ ] Server: schema, migration, auth, routes, `/api/pair` with accounts, device
+2. [x] Server: schema, migration, auth, routes, `/api/pair` with accounts, device
        revocation, the `invite` command. Tests.
-3. [ ] Web: the account page and the officer console's sign-in work on the server.
-4. [ ] Trusted proxies and `/health`. Tests.
-5. [ ] Dockerfile, compose example with Caddy, nginx snippet, README.
-6. [ ] Image workflow; first run on `master`.
+3. [x] Web: the account page and the officer console's sign-in work on the server.
+4. [x] Trusted proxies and `/health`. Tests.
+5. [x] Dockerfile, compose example with Caddy, nginx snippet, README.
+6. [ ] Image workflow written and linted; **first run waits on merging to `master`
+       and pushing** (needs the user's yes), then check the GHCR package is public.
+7. [ ] Gemini review of the README's new self-hosting section (public-facing copy).
+8. [ ] Merge `self-host` into `master`; redeploy the Cloudflare host for the renamed
+       `/api/accounts` routes (needs the user's yes).
 
 ## Findings
+
+- No Docker on noook or in its WSL. sentinel (Docker 29.1.3, buildx 0.35) builds the
+  image; the repo is public, so that needs no ask. Both platforms built; amd64 ran:
+  healthy, `invite` and `accounts` work through `docker exec`, direct requests get a
+  308 to the public URL. The arm64 image holds an aarch64 binary (sentinel has no
+  QEMU to run it). Image ~306 MB in the store for both platforms; the binary is
+  ~128 MB.
+- The Caddy compose example works end to end on sentinel (with `meeting.localhost`
+  and an `!override` of the ports): `/api/public` 200, `/api/accounts/me` 200,
+  `/ws` upgrades (101).
+- A port published to `127.0.0.1` reaches the container from the bridge gateway
+  (172.17.0.1), not loopback, so the nginx-on-the-host setup must trust that address.
+  Checked on sentinel: with `MEETING_TRUSTED_PROXIES=172.17.0.1` it answers 200.
+- `bun install --filter @meeting/web --filter @meeting/server --ignore-scripts` is
+  enough for the image (no dependency has trusted lifecycle scripts); the fonts are
+  fetched with `bun run fonts`, which works under Bun on Linux (the Node requirement
+  is a Windows TLS problem).
+- Rate limiting now keys on the last `X-Forwarded-For` entry before
+  `CF-Connecting-IP`: behind Caddy or nginx, a visitor could send their own
+  `CF-Connecting-IP`.
+- Drizzle's prepared statements keep `bun:sqlite` open after `close()` until
+  collected; on Windows that blocks deleting the file (EBUSY). `HostDb.close()` calls
+  `Bun.gc(true)`.
 
 ## Things not to do
 
