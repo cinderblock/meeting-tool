@@ -612,9 +612,8 @@ here officers are chair or facilitator, and any officer enters hand counts).
   quorum (question 4), a motion stack (amendments, previous question), secret ballots,
   ranked choice.
 - [~] Phase 5: desktop app and tunnel. Done in the server: cloudflared download with
-  digest check, quick and named tunnels, supervision, HTTPS-only links. Still to do: the
-  Electrobun app (next), monitor picking, headless-box packaging (the binary exists), a
-  real quick-tunnel run (not done: it publishes the app, so it's the user's call), the
+  digest check, quick and named tunnels, supervision, HTTPS-only links. The Electrobun app
+  with monitor picking and the headless binary are done (below). Still to do: a real quick-tunnel run (not done: it publishes the app, so it's the user's call), the
   Caddy/local-DNS path.
 - [x] Layout-overflow detection: live reports to the host console, `bun run test:layout`.
 - [x] Scrolling stack on phones and the chair console, back to top on new speaker/idle
@@ -629,8 +628,10 @@ here officers are chair or facilitator, and any officer enters hand counts).
       `release/<version>/`; camtop wasn't on the VPN to copy it to.
 - [x] `bun run release`: server binaries for six platforms, the Windows desktop
       installer, the Linux x64 one via WSL, `SHA256SUMS`.
-- [ ] macOS and ARM desktop builds: need a Mac / ARM machine, or CI runners (the repo
-      has no remote yet; open question 11).
+- [~] macOS and ARM desktop builds (open question 11): `.github/workflows/desktop.yml`
+      (2026-12-08) builds and self-tests on six runners (win/linux/macos × x64/arm64,
+      free on the public repo) and attaches installers to `v*` releases. Committed,
+      not pushed (pushes need a yes); first run unproven.
 - [x] Combined with meeting-app (2026-11-22): the vote record (hand counts per room,
       recounts, corrections, secret ballots) in core, one `MeetingEngine` behind an
       `EventStore` seam, and `apps/cloud` running locally under `wrangler dev`.
@@ -714,7 +715,9 @@ here officers are chair or facilitator, and any officer enters hand counts).
     in public". User, 2026-11-29: "cinderblock/meeting-tool is fine for now". Created
     public at https://github.com/cinderblock/meeting-tool and `master` pushed, after a
     history sweep (no secrets, member data or business content; the two Drive links in
-    the plan point at private docs). No workflows yet; each push still needs a yes.
+    the plan point at private docs). Each push still needs a yes. 2026-12-08: the
+    Desktop app workflow is written and committed locally; pushing it starts its first
+    run (free: public repo, standard runners).
 
 Carried over from meeting-app (asked there 2026-11-22, not yet answered; mostly for the
 chapter: chair, Steering, bylaws). Quorum is question 4 above.

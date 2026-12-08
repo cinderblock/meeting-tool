@@ -1,0 +1,118 @@
+# The desktop app (Electrobun), built and self-tested on each OS and CPU it
+# ships for. Electrobun can't cross-compile, so every target gets its own
+# runner (all free on a public repo).
+#
+#   push to master, pull request -> built, self-tested, installers as run artifacts
+#   tag v1.2.3                   -> also attached to the GitHub release, with attestations
+name: Desktop app
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - apps/desktop/**
+      - apps/server/**
+      - apps/web/**
+      - packages/**
+      - scripts/test-desktop.ts
+      - bun.lock
+      - .github/workflows/desktop.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  BUN_VERSION: 1.4.4 # Same as the Dockerfile.
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: win-x64, runner: windows-2025 }
+          - { target: win-arm64, runner: windows-11-arm }
+          - { target: linux-x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: macos-arm64, runner: macos-26 }
+          - { target: macos-x64, runner: macos-26-intel }
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - run: bun install --frozen-lockfile
+
+      # The system webview the app runs in, and a screen for it.
+      - name: Linux webview and virtual display
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 xvfb
+
+      - name: Self-test (real windows on the runner's screen)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" bun run test:desktop
+          else
+            bun run test:desktop
+          fi
+
+      - name: Build the installer
+        run: bun run build:desktop
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.target }}
+          path: apps/desktop/artifacts/*-Setup*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
+          path: dist
+          merge-multiple: true
+
+      # Electrobun names them <os>-<arch>-SVDSAMeeting-Setup.<ext>.
+      - name: Name them for the release
+        run: |
+          cd dist
+          for f in *-SVDSAMeeting-Setup*; do
+            platform=${f%%-SVDSAMeeting-Setup*}
+            mv "$f" "SVDSAMeeting-Setup-${GITHUB_REF_NAME}-${platform}${f##*-Setup}"
+          done
+          sha256sum * > SHA256SUMS
+          ls -l
+
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/SVDSAMeeting-Setup-*
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber

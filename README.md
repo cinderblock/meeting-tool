@@ -199,8 +199,10 @@ Collects into `release/<version>-<commit>/`: the server binary for all six platf
 the desktop installer for this OS (on Windows, `SVDSAMeeting-Setup-…-win-x64.zip` and
 the same unpacked, so `SV DSA Meeting-Setup.exe` can be run straight from the folder),
 the Linux x64 desktop installer built in WSL (needs Bun installed in WSL), and
-`SHA256SUMS`. Electrobun only builds the desktop app natively, so macOS and ARM desktop
-builds need a machine of that kind.
+`SHA256SUMS`. Electrobun only builds the desktop app natively, so the
+[Desktop app workflow](.github/workflows/desktop.yml) builds and self-tests it on a
+runner for each target (Windows, Linux and macOS, each on x64 and ARM). Every run keeps
+the installers as run artifacts, and a `v*` tag attaches them to its GitHub release.
 
 The Windows installer is per-user (no admin rights): it puts the app under
 `%LOCALAPPDATA%\org.sv-dsa.meeting-tool\stable`, with Desktop and Start-menu
