@@ -58,7 +58,7 @@ jobs:
       # The system webview the app runs in, and a screen for it.
       - name: Linux webview and virtual display
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 xvfb
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-0 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2 xvfb
 
       - name: Self-test (real windows on the runner's screen)
         shell: bash
@@ -71,6 +71,11 @@ jobs:
 
       - name: Build the installer
         run: bun run build:desktop
+
+      # On macOS Electrobun leaves the disk image in build/ rather than artifacts/.
+      - name: Collect the macOS disk image
+        if: runner.os == 'macOS'
+        run: mkdir -p apps/desktop/artifacts && cp apps/desktop/build/stable-${{ matrix.target }}/*.dmg "apps/desktop/artifacts/${{ matrix.target }}-SVDSAMeeting-Setup.dmg"
 
       - uses: actions/upload-artifact@v7
         with:
