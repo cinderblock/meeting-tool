@@ -112,9 +112,11 @@ for (const f of readdirSync(dest).sort()) console.log(`  ${f}`);
  */
 function collectDesktop(from: string) {
   for (const f of readdirSync(from)) {
-    const m = f.match(/^(\w+-\w+)-SVDSAMeeting-Setup(\.zip|\.tar\.gz|\.dmg)$/);
+    // macOS: <os>-<arch>-SVDSAMeeting.dmg; the others end in -Setup.
+    const m = f.match(/^(\w+-\w+)-SVDSAMeeting(?:-Setup(\.zip|\.tar\.gz)|(\.dmg))$/);
     if (!m) continue;
-    const [, platform, ext] = m;
+    const [, platform, setupExt, dmgExt] = m;
+    const ext = (setupExt ?? dmgExt)!;
     const name = `SVDSAMeeting-Setup-${version}-${platform}`;
     copyFileSync(join(from, f), join(dest, `${name}${ext}`));
     if (ext === ".zip") {

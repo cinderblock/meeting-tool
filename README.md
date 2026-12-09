@@ -208,7 +208,9 @@ The Windows installer is per-user (no admin rights): it puts the app under
 `%LOCALAPPDATA%\org.sv-dsa.meeting-tool\stable`, with Desktop and Start-menu
 shortcuts and an entry in Settings → Apps. It isn't signed, so SmartScreen asks
 first ("More info" → "Run anyway"). Uninstalling or installing a newer build keeps
-meetings (`…\stable\data`).
+meetings (`…\stable\data`). The macOS disk image isn't signed either: the first time,
+open the app from Finder with Control-click → Open (or System Settings → Privacy &
+Security → Open Anyway).
 
 ### Development
 

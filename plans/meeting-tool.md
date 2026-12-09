@@ -482,6 +482,13 @@ here officers are chair or facilitator, and any officer enters hand counts).
 - **Formatting `apps/desktop` also reformatted the downloaded SDK** in `.hutch/`;
   `.oxfmtrc.json` now ignores it (and the build folders). Re-run `electrobun prepare`
   after deleting `.hutch/` if that happens again.
+- **CI desktop builds (2026-12-08):** Linux needs `libgtk-3-0 libwebkit2gtk-4.1-0
+  libayatana-appindicator3-1 librsvg2-2` ("Electrobun cannot start because Linux desktop
+  runtime libraries are missing … libayatana-appindicator3.so.1"), and fullscreen under
+  Xvfb needs a window manager (openbox; without one, "FAIL shows it fullscreen on screen
+  1"). macOS names its image `macos-<arch>-SVDSAMeeting.dmg` (no `-Setup`) next to the
+  update tarball. macOS ARM runners can sit unassigned ("not acquired by Runner … capacity
+  constraints"); the job is cancelled after 15 minutes and just needs a re-run.
 - **Release build (Windows, 2026-10-25):** `bun run build:desktop` makes
   `apps/desktop/artifacts/win-x64-SVDSAMeeting-Setup.zip` (47 MB: `SV DSA Meeting-Setup.exe`
   plus the compressed app) and an update bundle; compression alone took 73 s. The
@@ -628,10 +635,12 @@ here officers are chair or facilitator, and any officer enters hand counts).
       `release/<version>/`; camtop wasn't on the VPN to copy it to.
 - [x] `bun run release`: server binaries for six platforms, the Windows desktop
       installer, the Linux x64 one via WSL, `SHA256SUMS`.
-- [~] macOS and ARM desktop builds (open question 11): `.github/workflows/desktop.yml`
-      (2026-12-08) builds and self-tests on six runners (win/linux/macos × x64/arm64,
-      free on the public repo) and attaches installers to `v*` releases. Committed,
-      not pushed (pushes need a yes); first run unproven.
+- [x] macOS and ARM desktop builds (open question 11): `.github/workflows/desktop.yml`
+      builds and self-tests on six runners (win/linux/macos × x64/arm64, free on the
+      public repo); all six green on 2026-12-08 4:52 PM PST (2026-12-09 00:52Z),
+      [run 48197657745](https://github.com/cinderblock/meeting-tool/actions/runs/48197657745).
+      Installers are run artifacts; a `v*` tag attaches them to the release (untested
+      until the next tag).
 - [x] Combined with meeting-app (2026-11-22): the vote record (hand counts per room,
       recounts, corrections, secret ballots) in core, one `MeetingEngine` behind an
       `EventStore` seam, and `apps/cloud` running locally under `wrangler dev`.

@@ -73,13 +73,11 @@ jobs:
       - name: Build the installer
         run: bun run build:desktop
 
-      # On macOS the disk image doesn't get the <os>-<arch>-…-Setup name.
+      # macOS names its disk image <os>-<arch>-SVDSAMeeting.dmg, without -Setup.
       - name: Name the macOS disk image
         if: runner.os == 'macOS'
-        working-directory: apps/desktop
-        run: |
-          ls -la artifacts build/stable-*
-          mv artifacts/*.dmg "artifacts/${{ matrix.target }}-SVDSAMeeting-Setup.dmg"
+        working-directory: apps/desktop/artifacts
+        run: mv "${{ matrix.target }}-SVDSAMeeting.dmg" "${{ matrix.target }}-SVDSAMeeting-Setup.dmg"
 
       - uses: actions/upload-artifact@v7
         with:
