@@ -19,9 +19,9 @@
   "devDependencies": {
     "@meeting/pptx": "workspace:*",
     "typescript": "~5.9.3",
-    "vite": "^8.3.5"
+    "vite": "^8.4.5"
   },
   "peerDependencies": {
-    "vite": "^8.3.5"
+    "vite": "^8.4.5"
   }
 }
